@@ -1,0 +1,682 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DIMENSION_KEYS,
+  RARITY_ORDER,
+  type CelestialBody,
+  type CelestialSubtypeId,
+  type PackDefinition,
+  type Rarity,
+} from '../../types/celestial';
+import { CATEGORY_SUBTYPES, SUBTYPES, SUBTYPE_MAP } from '../../data/taxonomy';
+import {
+  CIVILIZATION_SPARKS,
+  PHYSICAL_ANOMALIES,
+  TROPHY_DEFINITIONS,
+  chemicallyPlausible,
+} from '../../data/anomalies';
+import { REAL_CATALOG, REAL_CATALOG_MAP } from '../../data/realCatalog';
+import { createRng, hashStringToSeed64, randInt, splitMix64 } from '../prng';
+import { crc16Ccitt, decodeShareCode, encodeShareCode, type BodyIdentity } from '../shareCode';
+import { computeCelestialScore, rankToScore, scoreToRarity } from '../scoring';
+import { calculateSurvival } from '../survival';
+import {
+  blackbodyRgb,
+  generateBodyForTargetRarity,
+  generateBodyFromIdentity,
+  generateNamingPackBody,
+  previewBodyAtEvolutionProgress,
+} from '../generator';
+import {
+  getCurrentMarketSlot,
+  getLevelProbabilities,
+  getLevelWeights,
+  getXpForRarity,
+  getXpRequiredForLevel,
+  INITIAL_PITY,
+  PACK_CATALOG,
+  PITY_LIMITS,
+  rollPack,
+  rollWeightedRarity,
+} from '../gacha';
+
+const packs = Object.values(PACK_CATALOG);
+const procedural = (seedHi: number, seedLo: number, timeSliceIndex: number): BodyIdentity => ({
+  isReal: false,
+  seedHi,
+  seedLo,
+  timeSliceIndex,
+});
+const real = (id: number, i = 0) =>
+  generateBodyFromIdentity({ isReal: true, realCatalogId: id, seedHi: 0, seedLo: id, timeSliceIndex: i });
+const rebuild = (body: CelestialBody) => {
+  const decoded = decodeShareCode(encodeShareCode(body));
+  if (!decoded.ok) throw new Error(decoded.error);
+  return generateBodyFromIdentity(decoded.data);
+};
+function digest(body: CelestialBody) {
+  let hash = 0x811c9dc5;
+  for (const byte of new TextEncoder().encode(JSON.stringify(body)))
+    hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
+  return hash.toString(16);
+}
+function finiteTree(value: unknown): boolean {
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (value && typeof value === 'object') return Object.values(value).every(finiteTree);
+  return typeof value !== 'function';
+}
+function verifyGroup(pack: PackDefinition, b: CelestialBody) {
+  if (pack.allowedCategories) expect(pack.allowedCategories).toContain(b.category);
+  if (pack.allowedSubtypes) expect(pack.allowedSubtypes).toContain(b.subtype);
+  if (pack.solarSystemOnly && b.isReal) expect(REAL_CATALOG_MAP.get(b.realCatalogId!)?.isSolarSystem).toBe(true);
+  if (pack.id === 'market_local_group') expect(b.physics.distanceLy).toBeLessThanOrEqual(1e7);
+}
+const supported = (pack: PackDefinition) => RARITY_ORDER.slice(RARITY_ORDER.indexOf(pack.minRarity ?? 'N'));
+
+describe('deterministic identity', () => {
+  it('matches the published SplitMix64 zero-stream vectors', () => {
+    const next = splitMix64(0n);
+    expect([next(), next(), next()]).toEqual([0xe220a8397b1dcdafn, 0x6e789e6aa1b965f4n, 0x06c45d188009454fn]);
+  });
+  it('uses both words and the salt in the fast stream', () => {
+    const stream = (a: number, b: number, s: number) => {
+      const rng = createRng(a, b, s);
+      return Array.from({ length: 8 }, rng);
+    };
+    expect(stream(4, 8, 15)).toEqual(stream(4, 8, 15));
+    for (const [a, b, s] of [
+      [5, 8, 15],
+      [4, 9, 15],
+      [4, 8, 16],
+    ])
+      expect(stream(a, b, s)).not.toEqual(stream(4, 8, 15));
+    expect(stream(0, 0, 0).every((x) => x >= 0 && x < 1)).toBe(true);
+  });
+  it.each([
+    [0xfedcba98, 0x76543210, 8, 'FEDCBA9876543210', '2d0cc582'],
+    [0, 0, 0, '0000000000000000', 'bfb4d362'],
+  ] as const)('reproduces the same UTF-8 card bytes for %s/%s/%s', (hi, lo, i, hex, checksum) => {
+    const a = generateBodyFromIdentity(procedural(hi, lo, i));
+    generateNamingPackBody('另一次无关观测');
+    const b = generateBodyFromIdentity(procedural(hi, lo, i));
+    expect(b).toStrictEqual(a);
+    expect(JSON.stringify(b)).toBe(JSON.stringify(a));
+    expect(b.idHex).toBe(hex);
+    expect(digest(b)).toBe(checksum);
+  });
+  it('changes the observed epoch while preserving the object identity and name', () => {
+    const a = generateBodyFromIdentity(procedural(9, 827, 3)),
+      b = generateBodyFromIdentity(procedural(9, 827, 12));
+    expect(a.idHex).toBe(b.idHex);
+    expect(a.name).toEqual(b.name);
+    expect(a.uid).not.toBe(b.uid);
+    expect(a.physics.surfaceTempK).not.toBe(b.physics.surfaceTempK);
+    expect(a.timeSlice.narrative).not.toEqual(b.timeSlice.narrative);
+  });
+  it('preserves the complete private UTF-8 hash in a shareable personal observation', () => {
+    const input = '星河 🌌 / 1999-08-14 / Élodie';
+    const seed = hashStringToSeed64(input),
+      a = generateNamingPackBody(input);
+    expect(a).toStrictEqual(generateNamingPackBody(input));
+    expect(a.idHex).toBe(seed.idHex);
+    expect(rebuild(a)).toStrictEqual(a);
+    expect(hashStringToSeed64(input.normalize('NFD'))).toEqual(seed);
+    expect(hashStringToSeed64(input + '!').idHex).not.toBe(seed.idHex);
+    expect(new Set(Array.from({ length: 512 }, (_, i) => hashStringToSeed64('观测' + i).idHex)).size).toBe(512);
+  });
+});
+
+describe('v1 wire format', () => {
+  const fixtures: [BodyIdentity, string][] = [
+    [procedural(0x81234567, 0xfedcba98, 15), '21093-8NKZX-Q5TK3-R0000-0163G'],
+    [{ isReal: true, realCatalogId: 1, seedHi: 0, seedLo: 1, timeSliceIndex: 0 }, '30000-00000-00004-00000-0084K'],
+    [procedural(0xffffffff, 0xffffffff, 15), '21ZZZ-ZZZZZ-ZZZZZ-R0000-01H0M'],
+  ];
+  it('matches CCITT-FALSE and independently encoded big-endian Python fixtures', () => {
+    expect(crc16Ccitt(new TextEncoder().encode('123456789'))).toBe(0x29b1);
+    for (const [identity, code] of fixtures) {
+      expect(encodeShareCode(identity)).toBe(code);
+      expect(decodeShareCode(code)).toEqual({ ok: true, data: identity });
+    }
+  });
+  it('accepts lowercase, ungrouped text and both Crockford aliases for one', () => {
+    for (const alias of ['i', 'l']) {
+      const compact = fixtures[0][1].replace(/-/g, '').toLowerCase().replace(/0/g, 'o').replace(/1/g, alias);
+      expect(decodeShareCode(compact)).toEqual({ ok: true, data: fixtures[0][0] });
+    }
+  });
+  it('detects every single-symbol substitution including version and checksum positions', () => {
+    const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+    for (const [, grouped] of fixtures.slice(0, 2)) {
+      const wire = grouped.replace(/-/g, '');
+      for (let i = 0; i < wire.length; i++)
+        for (const c of alphabet)
+          if (wire[i] !== c) {
+            const changed = wire.slice(0, i) + c + wire.slice(i + 1);
+            expect(decodeShareCode(changed)).toEqual({ ok: false, error: 'checksum' });
+          }
+    }
+  });
+  it('distinguishes checksum-valid unknown versions, malformed text and invalid integers', () => {
+    expect(decodeShareCode('40000-00000-00000-00000-00N6F')).toEqual({ ok: false, error: 'version' });
+    for (const code of ['', fixtures[0][1] + 'U', fixtures[0][1].replace('3', 'U'), '--' + fixtures[0][1]])
+      expect(decodeShareCode(code)).toEqual({ ok: false, error: 'format' });
+    for (const id of [procedural(-1, 3, 2), procedural(3, 4, 16), procedural(1, 1.25, 0)])
+      expect(() => encodeShareCode(id)).toThrow(RangeError);
+  });
+  it('preserves a real salt and uses the catalog ID for the low word', () => {
+    const id = { isReal: true, realCatalogId: 34, seedHi: 0xfaaaaaaa, seedLo: 0, timeSliceIndex: 12 };
+    const b = generateBodyFromIdentity(id);
+    expect(b.seedLo).toBe(34);
+    expect(rebuild(b)).toStrictEqual(b);
+    expect(() => generateBodyFromIdentity({ ...id, realCatalogId: 0xffffffff })).toThrow(/catalog/i);
+  });
+});
+
+describe('six cosmic ranks and the reference catalog', () => {
+  it('maps all five thresholds and every post-R decade exactly', () => {
+    expect([1e24, 1e20, 1e18, 1e16, 1e14, 1].map(rankToScore)).toEqual([0, 100, 120, 140, 160, 300]);
+    expect([0, 99.99, 100, 119.99, 120, 139.99, 140, 159.99, 160].map(scoreToRarity)).toEqual([
+      'N',
+      'N',
+      'R',
+      'R',
+      'SR',
+      'SR',
+      'SSR',
+      'SSR',
+      'UR',
+    ]);
+    expect(rankToScore(1.1e20)).toBeLessThan(100);
+    expect(rankToScore(3e12) - rankToScore(3e13)).toBeCloseTo(10, 8);
+  });
+  it('includes every required famous example and the bilingual Pluto trait', () => {
+    expect(REAL_CATALOG.length).toBeGreaterThanOrEqual(64);
+    expect(REAL_CATALOG.map((e) => e.catalogId)).toEqual(
+      Array.from({ length: REAL_CATALOG.length }, (_, i) => i + 1),
+    );
+    const titles = REAL_CATALOG.map((e) => e.name.en);
+    for (const name of [
+      'Earth',
+      'Sun',
+      'TON 618',
+      'Sagittarius A*',
+      'M87*',
+      'Chicxulub Impactor',
+      'UY Scuti',
+      'Crab Pulsar',
+      'Kepler-452b',
+      'TRAPPIST-1e',
+      'Jupiter',
+      'Saturn',
+      'Europa',
+      'Titan',
+      "'Oumuamua",
+      '16 Psyche',
+      'Betelgeuse',
+      'Sirius A',
+      'Cygnus X-1',
+      'SGR 1806-20',
+      'HD 189733b',
+      '55 Cancri e',
+      'J1407b',
+      'Moon',
+      'Mars',
+      'Venus',
+      'Mercury',
+      'Pluto',
+      'Halley’s Comet',
+      'Proxima Centauri',
+      'Barnard’s Star',
+      'Ceres',
+      'Phobos',
+      'Enceladus',
+      'Arrokoth',
+      '2024 YR4',
+      'Uranus',
+      'Neptune',
+      'Io',
+      'Ganymede',
+      'Callisto',
+      'Triton',
+      'Charon',
+      'Vesta',
+      'Bennu',
+      'Apophis',
+      'Comet 67P',
+      'Hale-Bopp',
+      'Alpha Centauri A',
+      'Alpha Centauri B',
+      'Wolf 359',
+      'Gliese 581c',
+      'Sirius B',
+      'Antares',
+      'Polaris',
+      'Aldebaran',
+      'Arcturus',
+      'Gliese 1214b',
+      '51 Pegasi b',
+    ])
+      expect(titles).toContain(name);
+    expect(real(38).anomalies.map((a) => a.name)).toContainEqual({
+      zh: '被开除行星籍',
+      en: 'Demoted from Planet',
+    });
+    expect(new Set(REAL_CATALOG.map((e) => e.targetRarity)).size).toBe(5);
+    expect(new Set(REAL_CATALOG.map((e) => e.category)).size).toBe(6);
+  });
+  it('derives Earth’s UR and complexity #1 from the physical inputs', () => {
+    const b = real(1),
+      ctx = { category: b.category, subtype: b.subtype, prominenceRank: 1 };
+    const s = computeCelestialScore(b.physics, ctx);
+    expect(s.rarity).toBe('UR');
+    expect(s.score).toBeGreaterThanOrEqual(160);
+    expect(s.dimensions.complexity.rank).toBe(1);
+    expect(s.dimensions.prominence.rank).toBe(1);
+    expect(s.score).toBe(b.score);
+    const dry = computeCelestialScore(
+      { ...b.physics, surfaceTempK: 750, esi: 0.1, atmosphereAtm: 0, magneticFieldTesla: 0 },
+      ctx,
+    );
+    expect(dry.dimensions.complexity.rank).toBeGreaterThan(1e10);
+    expect(dry.score).toBeLessThan(s.score);
+  });
+  it('naturally reaches every catalog target over all sixteen encoded epochs', () => {
+    for (const entry of REAL_CATALOG)
+      for (let i = 0; i < 16; i++) {
+        const b = real(entry.catalogId, i);
+        expect(b.rarity, entry.name.en + ' epoch ' + i).toBe(entry.targetRarity);
+        const keys = DIMENSION_KEYS.filter((k) => !entry.omitLongevityInScore || k !== 'longevity');
+        const rank = Math.exp(keys.reduce((n, k) => n + Math.log(b.dimensions[k].rank), 0) / keys.length);
+        expect(b.combinedRank / rank).toBeCloseTo(1, 9);
+        expect(b.score).toBe(rankToScore(b.combinedRank));
+        expect(finiteTree(b)).toBe(true);
+        if (i === 0) {
+          expect(b.physics.massKg / entry.massKg).toBeCloseTo(1, 9);
+          expect(b.physics.radiusKm / entry.radiusKm).toBeCloseTo(1, 9);
+          expect(b.physics.surfaceTempK).toBe(entry.surfaceTempK);
+          expect(rebuild(b)).toStrictEqual(b);
+        }
+      }
+  });
+  it('keeps compact-object chemistry weak and distinguishes short-lived event ranks', () => {
+    expect(real(5).dimensions.complexity.rank).toBe(1e24);
+    const b = real(6),
+      e = REAL_CATALOG_MAP.get(6)!;
+    const withLongevity = computeCelestialScore(b.physics, {
+      ...e,
+      anomalies: b.anomalies,
+      omitLongevityInScore: false,
+    });
+    expect(withLongevity.combinedRank).toBeGreaterThan(b.combinedRank);
+  });
+});
+
+describe('taxonomy, anomalies and evolution', () => {
+  it('covers the 36 distinct subtypes, each with sixteen localised stages and physical intervals', () => {
+    expect(SUBTYPES).toHaveLength(36);
+    expect(Object.values(CATEGORY_SUBTYPES).map((v) => v.length)).toEqual([6, 8, 6, 9, 4, 3]);
+    expect(new Set(Object.values(CATEGORY_SUBTYPES).flat()).size).toBe(36);
+    for (const d of SUBTYPES) {
+      expect(SUBTYPE_MAP[d.id]).toBe(d);
+      expect(new Set(d.timeSlices.map((s) => s.narrative.en)).size).toBe(16);
+      expect(d.timeSlices.map((s) => s.index)).toEqual(Array.from({ length: 16 }, (_, i) => i));
+      expect(d.timeSlices.every((s) => s.narrative.zh && s.stageLabel.en && s.tempMultiplier > 0)).toBe(true);
+      for (const [key, value] of Object.entries(d))
+        if (key.endsWith('Range')) {
+          const [lo, hi] = value as readonly number[];
+          expect(lo).toBeGreaterThanOrEqual(0);
+          expect(hi).toBeGreaterThanOrEqual(lo);
+        }
+    }
+  });
+  it('generates all 576 subtype/epoch combinations with consistent mass, gravity and density', () => {
+    const seen = new Set<CelestialSubtypeId>();
+    for (let hi = 0; hi < 256 && seen.size < 36; hi++) {
+      const first = generateBodyFromIdentity(procedural(hi, 0x83839255, 0));
+      if (seen.has(first.subtype)) continue;
+      seen.add(first.subtype);
+      for (let i = 0; i < 16; i++) {
+        const b = generateBodyFromIdentity(procedural(hi, 0x83839255, i)),
+          p = b.physics;
+        expect(finiteTree(b)).toBe(true);
+        expect(p.massKg / (((4 * Math.PI) / 3) * (p.radiusKm * 1000) ** 3 * 1000 * p.densityGcm3)).toBeCloseTo(
+          1,
+          8,
+        );
+        expect((6.6743e-11 * p.massKg) / (p.radiusKm * 1000) ** 2 / (p.surfaceGravityG * 9.80665)).toBeCloseTo(
+          1,
+          8,
+        );
+        expect(p.lifeProgress).toBeGreaterThanOrEqual(0);
+        expect(p.lifeProgress).toBeLessThanOrEqual(1);
+        for (const d of Object.values(b.dimensions)) {
+          expect(d.rank).toBeGreaterThanOrEqual(1);
+          expect(d.rank).toBeLessThanOrEqual(1e24);
+        }
+        expect(b.visual.shaderType).toBe(b.category);
+        expect(finiteTree(previewBodyAtEvolutionProgress(b, 0.37))).toBe(true);
+      }
+    }
+    expect(seen.size).toBe(36);
+  });
+  it('recomputes the evolved physics, colours and survival while preserving the original card', () => {
+    const earth = real(1),
+      saved = JSON.stringify(earth);
+    const home = previewBodyAtEvolutionProgress(earth, earth.physics.lifeProgress);
+    expect(home.physics).toEqual(earth.physics);
+    expect(home.visual).toEqual(earth.visual);
+    const early = previewBodyAtEvolutionProgress(earth, 0);
+    expect(early.physics.surfaceTempK).toBeGreaterThan(earth.physics.surfaceTempK);
+    expect(early.visual.surfaceTempK).toBe(early.physics.surfaceTempK);
+    expect(early.visual.oceanLevel).toBe(0);
+    expect(early.visual.lavaLevel).toBeGreaterThan(home.visual.lavaLevel);
+    expect(early.survival.tier).not.toBe('paradise');
+    expect(early.stageLabel.en).not.toBe(home.stageLabel.en);
+    expect(previewBodyAtEvolutionProgress(earth, 2).physics.lifeProgress).toBe(1);
+    expect(JSON.stringify(earth)).toBe(saved);
+    expect(blackbodyRgb(2500)[2]).toBeLessThan(blackbodyRgb(5800)[2]);
+    expect(blackbodyRgb(35000)[0]).toBeLessThan(blackbodyRgb(5800)[0]);
+  });
+  it('has unique bilingual anomalies, compatible spark predicates and multi-tier trophies', () => {
+    expect(PHYSICAL_ANOMALIES.length).toBeGreaterThanOrEqual(32);
+    expect(CIVILIZATION_SPARKS.length).toBeGreaterThanOrEqual(14);
+    const tags = [...PHYSICAL_ANOMALIES, ...CIVILIZATION_SPARKS];
+    expect(new Set(tags.map((t) => t.id)).size).toBe(tags.length);
+    expect(tags.every((t) => t.name.zh && t.name.en && t.description.zh && t.description.en)).toBe(true);
+    expect(new Set(PHYSICAL_ANOMALIES.map((a) => a.rarity)).size).toBe(5);
+    for (const b of [real(2), real(4), real(6), real(23), real(36)])
+      expect(CIVILIZATION_SPARKS.some((s) => s.eligible(b.category, b.subtype, b.physics))).toBe(false);
+    expect(TROPHY_DEFINITIONS.length).toBeGreaterThanOrEqual(18);
+    for (const t of TROPHY_DEFINITIONS)
+      expect(t.tiers.length >= 2 && t.tiers.every((v, i) => v > (t.tiers[i - 1] ?? 0))).toBe(true);
+  });
+  it('samples the physical-event and eligible life-spark tails on unconditioned identities', () => {
+    const rng = createRng(1997, 2024, 41);
+    let physical = 0,
+      sparks = 0,
+      eligible = 0;
+    for (let k = 0; k < 5000; k++) {
+      const hi = randInt(rng, 0, 0xffffff) * 256 + 9; // first address for temperate terrestrial
+      const b = generateBodyFromIdentity(procedural(hi, randInt(rng, 0, 0xffffffff), 8));
+      if (chemicallyPlausible(b.category, b.subtype, b.physics)) eligible++;
+      for (const a of b.anomalies) {
+        const definition = (a.isCivilization ? CIVILIZATION_SPARKS : PHYSICAL_ANOMALIES).find(
+          (t) => t.id === a.id,
+        )!;
+        expect(definition.eligible(b.category, b.subtype, b.physics)).toBe(true);
+        if (a.isCivilization) sparks++;
+        else physical++;
+      }
+    }
+    expect(physical / 5000).toBeGreaterThan(0.125);
+    expect(physical / 5000).toBeLessThan(0.175);
+    expect(sparks / eligible).toBeGreaterThan(0.0007);
+    expect(sparks / eligible).toBeLessThan(0.0065);
+  });
+});
+
+describe('survival estimates', () => {
+  it('distinguishes home, the terminal plunge, toxic pressure and the icy moons', () => {
+    expect(real(1).survival).toMatchObject({ tier: 'paradise', durationSeconds: 80 * 31557600 });
+    expect(real(4).survival.tier).toBe('instant_vaporize');
+    expect(real(22).survival.tier).toBe('instant_vaporize');
+    expect(real(36).survival.causeTag.en).toMatch(/pressure/);
+    expect(real(15).survival.causeTag.en).toMatch(/Europa/);
+    expect(real(16).survival.verdict.en).toMatch(/raincoat/);
+    for (const id of [1, 2, 4, 13, 15, 16, 22, 36]) expect(real(id).survival.durationSeconds).toBeGreaterThan(0);
+  });
+  it('reacts to pressure, gravity, thermal flux, radiation and tidal gradient independently', () => {
+    const p = real(1).physics,
+      assess = (overrides: Partial<typeof p>) =>
+        calculateSurvival({ ...p, ...overrides }, 'terrestrial', 'temperate_terrestrial');
+    expect(assess({ atmosphereAtm: 0 }).causeTag.en).toMatch(/hypoxia/);
+    expect(assess({ surfaceGravityG: 4 }).causeTag.en).toMatch(/gravity/);
+    expect(assess({ radiationSvPerHr: 100 }).causeTag.en).toMatch(/irradiation/);
+    expect(assess({ surfaceTempK: 1800 }).tier).toBe('seconds');
+    expect(assess({ tidalGradientGPerM: 1e6 }).tier).toBe('instant_vaporize');
+  });
+});
+
+describe('pack probabilities and guarantees', () => {
+  it('interpolates in log space, approaches a finite cap, and awards the specified XP', () => {
+    const low = getLevelWeights(1),
+      high = getLevelWeights(100);
+    expect(low).toEqual({ N: 40000, R: 10000, SR: 400, SSR: 20, UR: 1 });
+    expect(high).toEqual({ N: 1000, R: 500, SR: 100, SSR: 10, UR: 1 });
+    const mid = getLevelWeights(50.5);
+    for (const r of RARITY_ORDER) {
+      expect(mid[r]).toBeCloseTo(Math.sqrt(low[r] * high[r]), 8);
+      expect(getLevelProbabilities(10000)[r]).toBeCloseTo(getLevelProbabilities(20000)[r], 12);
+    }
+    for (const r of RARITY_ORDER.slice(1)) {
+      expect(getLevelProbabilities(100)[r]).toBeGreaterThan(getLevelProbabilities(1)[r]);
+      expect(getLevelProbabilities(101)[r]).toBeGreaterThan(getLevelProbabilities(100)[r]);
+    }
+    expect(RARITY_ORDER.map(getXpForRarity)).toEqual([1, 2, 5, 10, 25]);
+    expect(getXpRequiredForLevel(1)).toBe(10);
+    expect(getXpRequiredForLevel(99)).toBeLessThan(getXpRequiredForLevel(100));
+  });
+  it.each([1, 100])('matches theoretical odds in 50,000 independent weight rolls at level %i', (level) => {
+    const weights = getLevelWeights(level),
+      p = getLevelProbabilities(level),
+      rng = createRng(0x2024, level, 2026);
+    const counts = { N: 0, R: 0, SR: 0, SSR: 0, UR: 0 },
+      n = 50000;
+    expect(Object.values(p).reduce((a, b) => a + b, 0)).toBeCloseTo(1, 14);
+    for (let i = 0; i < n; i++) counts[rollWeightedRarity(rng, weights)]++;
+    for (const r of RARITY_ORDER) {
+      // Binomial standard deviation keeps the rare single-count bins meaningful.
+      const sigma = Math.sqrt(n * p[r] * (1 - p[r]));
+      expect(Math.abs(counts[r] - n * p[r]), r + ' draws').toBeLessThan(3.75 * sigma + 1);
+    }
+  });
+  it('exposes six unlock levels and six free sector packs', () => {
+    expect(packs.filter((p) => !p.isMarketOnly).map((p) => p.unlockLevel)).toEqual([1, 3, 5, 10, 15, 20]);
+    expect(packs.filter((p) => p.isMarketOnly)).toHaveLength(6);
+    expect(() => rollPack('deep_rare', 1, 4, INITIAL_PITY, 12)).toThrow(/locked/);
+    expect(getLevelProbabilities(1, 'deep_rare').N).toBe(0);
+    expect(getLevelProbabilities(100, 'legendary_gravwave')).toMatchObject({ N: 0, R: 0, SR: 0 });
+  });
+  it.each(packs.map((p) => [p.id, p] as const))(
+    'reimports every draw in %s with precisely the same six ranks and body bytes',
+    (_id, pack) => {
+      const p = { ...INITIAL_PITY };
+      const a = rollPack(pack.id, 20, 100, p, 0x07865432),
+        b = rollPack(pack.id, 20, 100, p, 0x07865432);
+      expect(a).toStrictEqual(b);
+      expect(p).toEqual(INITIAL_PITY);
+      expect(a.bodies).toHaveLength(20);
+      for (const body of a.bodies) {
+        expect(supported(pack)).toContain(body.rarity);
+        verifyGroup(pack, body);
+        expect(rebuild(body)).toStrictEqual(body);
+      }
+      for (let i = 0; i < 20; i += 10)
+        expect(a.bodies.slice(i, i + 10).some((x) => RARITY_ORDER.indexOf(x.rarity) >= 2)).toBe(true);
+    },
+  );
+  it('constructs every supported procedural pack/tier intersection without a real-catalog fallback', () => {
+    for (const pack of packs)
+      for (const rarity of supported(pack))
+        for (const seed of [0, 0x80000000, 0xffffffff, 81371]) {
+          const b = generateBodyForTargetRarity(rarity, { ...pack, realChanceBoost: 0 }, seed);
+          expect(b.isReal).toBe(false);
+          expect(b.rarity).toBe(rarity);
+          verifyGroup(pack, b);
+          expect(rebuild(b)).toStrictEqual(b);
+        }
+  });
+  it('conditions the real roll on rarity and enforces the Solar System archive filter', () => {
+    for (const rarity of RARITY_ORDER) {
+      const b = generateBodyForTargetRarity(
+        rarity,
+        { ...PACK_CATALOG.solar_nostalgia, realChanceBoost: 100 },
+        754,
+      );
+      expect(b.isReal).toBe(true);
+      expect(b.rarity).toBe(rarity);
+      expect(REAL_CATALOG_MAP.get(b.realCatalogId!)?.isSolarSystem).toBe(true);
+      expect(rebuild(b)).toStrictEqual(b);
+    }
+  });
+  it('boosts discoveries in chemically eligible Goldilocks observations while preserving their identity', () => {
+    const count = (boost: number) => {
+      const pack = { ...PACK_CATALOG.goldilocks_habitable, realChanceBoost: 0, civilizationBoost: boost };
+      let discoveries = 0;
+      for (let seed = 0; seed < 500; seed++) {
+        const b = generateBodyForTargetRarity('SR', pack, seed);
+        if (b.anomalies.some((a) => a.isCivilization)) {
+          expect(rebuild(b)).toStrictEqual(b);
+          discoveries++;
+        }
+      }
+      return discoveries;
+    };
+    expect(count(PACK_CATALOG.goldilocks_habitable.civilizationBoost!)).toBeGreaterThan(count(1) * 3);
+  });
+
+  it('persists miss counters across single pulls and honours each hard ceiling', () => {
+    let pity = { ...INITIAL_PITY },
+      reached = false;
+    for (let i = 0; i < 10; i++) {
+      const draw = rollPack('deep_basic', 1, 1, pity, i + 10);
+      pity = draw.nextPity;
+      reached ||= RARITY_ORDER.indexOf(draw.bodies[0].rarity) >= 2;
+    }
+    expect(reached).toBe(true);
+    for (const [key, min] of [
+      ['sinceSR', 'SR'],
+      ['sinceSSR', 'SSR'],
+      ['sinceUR', 'UR'],
+    ] as const) {
+      const p = { ...INITIAL_PITY, [key]: PITY_LIMITS[key] - 1 };
+      const draw = rollPack('deep_basic', 1, 1, p, 0x48151623);
+      expect(RARITY_ORDER.indexOf(draw.bodies[0].rarity)).toBeGreaterThanOrEqual(RARITY_ORDER.indexOf(min));
+      expect(draw.nextPity[key]).toBe(0);
+      expect(draw.bodies[0]).toStrictEqual(rebuild(draw.bodies[0]));
+    }
+    expect(rollPack('deep_basic', 0, 1, pity, 10)).toEqual({ bodies: [], nextPity: pity });
+  });
+  it('increases the SSR draw rate before its hard ceiling at the same level and entropy', () => {
+    let cold = 0,
+      warm = 0;
+    for (let i = 0; i < 500; i++) {
+      const draw = (sinceSSR: number) =>
+        rollPack('deep_basic', 1, 100, { ...INITIAL_PITY, sinceSSR }, i).bodies[0].rarity;
+      if (draw(0) === 'SSR') cold++;
+      if (draw(86) === 'SSR') warm++;
+    }
+    expect(warm).toBeGreaterThan(cold + 15);
+  });
+});
+
+describe('fifteen-minute sector market', () => {
+  it('keeps six themes and contents stable through a slot, then rotates on the exact boundary', () => {
+    const window = 900000;
+    const a = getCurrentMarketSlot(770 * window),
+      b = getCurrentMarketSlot(771 * window - 1),
+      c = getCurrentMarketSlot(771 * window);
+    expect(a.slotKey).toBe('15m#770');
+    expect(a.msUntilRefresh).toBe(window);
+    expect(b.msUntilRefresh).toBe(1);
+    expect(b.packs).toStrictEqual(a.packs);
+    expect(a.slotKey).toBe(b.slotKey);
+    expect(c.slotKey).toBe('15m#771');
+    expect(c.msUntilRefresh).toBe(window);
+    expect(c.packs).not.toEqual(a.packs);
+    expect(new Set(a.packs.map((p) => p.id)).size).toBe(6);
+    expect(a.packs.every((p) => p.isMarketOnly && p.cardCount > 0)).toBe(true);
+    expect(getCurrentMarketSlot(-1)).toMatchObject({ slotKey: '15m#-1', msUntilRefresh: 1 });
+  });
+});
+
+describe('exotic astrobiology & biosphere diversity', () => {
+  it('assigns Earth an active technological liquid-water carbon biosphere with city lights', () => {
+    const earth = generateBodyFromIdentity({ isReal: true, realCatalogId: 1, seedHi: 0, seedLo: 1, timeSliceIndex: 0 });
+    expect(earth.biosphere.hasLife).toBe(true);
+    expect(earth.biosphere.complexity).toBe('technological');
+    expect(earth.biosphere.solvent).toBe('liquid_water');
+    expect(earth.biosphere.biochemistry).toBe('carbon_water');
+    expect(earth.biosphere.hasCityLights).toBe(true);
+    expect(earth.visual.nightGlowMode).toBe('cities');
+  });
+
+  it('produces diverse solvents, non-carbon biochemistries, and all 5 life complexity tiers across procedural worlds', () => {
+    const solvents = new Set<string>();
+    const biochems = new Set<string>();
+    const complexities = new Set<string>();
+    for (let s = 0; s < 1400; s++) {
+      const body = generateBodyFromIdentity(procedural(s, (s * 2654435761) >>> 0, s & 15));
+      if (body.biosphere.hasLife) {
+        solvents.add(body.biosphere.solvent);
+        biochems.add(body.biosphere.biochemistry);
+        complexities.add(body.biosphere.complexity);
+      }
+    }
+    expect(solvents.has('liquid_water')).toBe(true);
+    expect(solvents.has('gas_cloud_deck')).toBe(true);
+    expect(solvents.has('dry_lithic')).toBe(true);
+    expect(solvents.size).toBeGreaterThanOrEqual(6);
+    expect(biochems.has('carbon_water')).toBe(true);
+    expect(biochems.has('silicon_siloxane')).toBe(true);
+    expect(biochems.size).toBeGreaterThanOrEqual(4);
+    expect(complexities.has('unicellular')).toBe(true);
+    expect(complexities.has('multicellular')).toBe(true);
+    expect(complexities.has('macroscopic')).toBe(true);
+    expect(complexities.has('sapient')).toBe(true);
+    expect(complexities.has('technological')).toBe(true);
+  });
+});
+
+describe('planetary chemistry, companions, ring diversity & Solar System maps', () => {
+  it('assigns real surface textures to all 19 hydrostatic Solar System worlds and omits irregular small bodies', () => {
+    const hydrostaticIds = [1, 13, 14, 15, 16, 34, 35, 36, 37, 38, 42, 44, 47, 48, 49, 50, 51, 52, 53];
+    for (const id of hydrostaticIds) {
+      const b = generateBodyFromIdentity({ isReal: true, realCatalogId: id, seedHi: 0, seedLo: id, timeSliceIndex: 0 });
+      expect(b.visual.surfaceTextureKey).toMatch(/^textures\/solar\/[a-z]+\.webp$/);
+    }
+    for (const smallId of [39, 43, 45, 55, 70]) {
+      const b = generateBodyFromIdentity({ isReal: true, realCatalogId: smallId, seedHi: 0, seedLo: smallId, timeSliceIndex: 0 });
+      expect(b.visual.surfaceTextureKey).toBeUndefined();
+    }
+  });
+
+  it('populates authentic atmosphere, ocean depth, and companion counts for stars and planets', () => {
+    const earth = generateBodyFromIdentity({ isReal: true, realCatalogId: 1, seedHi: 0, seedLo: 1, timeSliceIndex: 0 });
+    expect(earth.atmosphereDetail.pressureAtm).toBe(1.0);
+    expect(earth.atmosphereDetail.composition[0].formula).toBe('N₂');
+    expect(earth.oceanDetail.hasOcean).toBe(true);
+    expect(earth.oceanDetail.avgDepthKm).toBeCloseTo(3.68, 2);
+    expect(earth.companions.moonCount).toBe(1);
+
+    const sun = generateBodyFromIdentity({ isReal: true, realCatalogId: 2, seedHi: 0, seedLo: 2, timeSliceIndex: 0 });
+    expect(sun.companions.kind).toBe('stellar_system');
+    expect(sun.companions.planetCount).toBe(8);
+    expect(sun.companions.habitableZonePlanets).toBe(1);
+
+    const saturn = generateBodyFromIdentity({ isReal: true, realCatalogId: 14, seedHi: 0, seedLo: 14, timeSliceIndex: 0 });
+    expect(saturn.companions.moonCount).toBe(146);
+    expect(saturn.visual.ringStyle).toBe('saturn_classic');
+
+    const uranus = generateBodyFromIdentity({ isReal: true, realCatalogId: 47, seedHi: 0, seedLo: 47, timeSliceIndex: 0 });
+    expect(uranus.visual.ringStyle).toBe('delicate_uranus');
+    expect(uranus.visual.ringOuter - uranus.visual.ringInner).toBeLessThan(0.5);
+  });
+
+  it('generates diverse slender ring styles across procedural ringed worlds', () => {
+    const styles = new Set<string>();
+    let slender = 0;
+    let totalRinged = 0;
+    for (let s = 0; s < 1200; s++) {
+      const b = generateBodyFromIdentity(procedural(s, (s * 1664525 + 1013904223) >>> 0, s & 15));
+      if (b.visual.hasRings) {
+        totalRinged++;
+        styles.add(b.visual.ringStyle);
+        if (b.visual.ringOuter - b.visual.ringInner < 0.7) slender++;
+      }
+    }
+    expect(totalRinged).toBeGreaterThan(20);
+    expect(styles.size).toBeGreaterThanOrEqual(4);
+    expect(slender / totalRinged).toBeGreaterThan(0.5);
+  });
+});

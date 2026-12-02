@@ -1,0 +1,936 @@
+import type {
+  AnomalyTag,
+  BiosphereProfile,
+  CelestialBody,
+  CelestialCategory,
+  CelestialSubtypeId,
+  NightGlowMode,
+  PackDefinition,
+  PhysicsData,
+  PlanetBiomeStyle,
+  Rarity,
+  TimeSliceInfo,
+  VisualParams,
+} from '../types/celestial';
+import { RARITY_ORDER } from '../types/celestial';
+import { CIVILIZATION_SPARKS, PHYSICAL_ANOMALIES, type AnomalyDefinition } from '../data/anomalies';
+import { REAL_CATALOG, REAL_CATALOG_MAP, type RealCatalogEntry } from '../data/realCatalog';
+import { SOLVENT_LABELS } from '../data/biosphere';
+import { generateBiosphere, STERILE_BIOSPHERE } from './biosphere';
+import {
+  generateAtmosphereDetail,
+  generateCompanionSystem,
+  generateOceanDetail,
+  REAL_SOLAR_TEXTURES,
+  selectRingGeometry,
+} from './planetaryData';
+import {
+  EARTH_MASS,
+  SOLAR_MASS,
+  SOLAR_RADIUS_KM,
+  SUBTYPES,
+  SUBTYPE_MAP,
+  tx,
+  type SubtypeDefinition,
+} from '../data/taxonomy';
+import {
+  clamp,
+  createRng,
+  exp,
+  hashStringToSeed64,
+  idHex,
+  lerp,
+  ln,
+  log10,
+  pickOne,
+  pickWeighted,
+  pow10,
+  randInt,
+  randLogRange,
+  randRange,
+  seed64,
+  significant,
+  type RandomSource,
+} from './prng';
+import { computeCelestialScore } from './scoring';
+import { calculateSurvival } from './survival';
+import type { BodyIdentity } from './shareCode';
+
+const thermal = (r: number, t: number) => (r / SOLAR_RADIUS_KM) ** 2 * (t / 5772) ** 4;
+const volumeFactor = (4e12 * Math.PI) / 3;
+const radiusFor = (mass: number, rho: number) => exp(ln(mass / (volumeFactor * rho)) / 3);
+type PrimaryPhysics = Pick<
+  PhysicsData,
+  | 'massKg'
+  | 'radiusKm'
+  | 'surfaceTempK'
+  | 'luminositySolar'
+  | 'rotationPeriodHours'
+  | 'magneticFieldTesla'
+  | 'atmosphereAtm'
+  | 'esi'
+  | 'distanceLy'
+  | 'ageGyr'
+  | 'totalLifespanGyr'
+  | 'spectralClass'
+  | 'hasSolidSurface'
+>;
+
+function physicalState(base: PrimaryPhysics, category: CelestialCategory, realId?: number): PhysicsData {
+  const massKg = significant(base.massKg),
+    radiusKm = significant(base.radiusKm),
+    surfaceTempK = significant(base.surfaceTempK);
+  const g = (6.6743e-11 * massKg) / ((radiusKm * 1000) ** 2 * 9.80665);
+  const stellar = category === 'star' || category === 'compact' || category === 'black_hole';
+  const dose = stellar
+    ? 1e3 + base.magneticFieldTesla * 1e4 + surfaceTempK * 0.04
+    : realId === 15
+      ? 0.225
+      : 0.00012 / (1 + 12 * base.atmosphereAtm + 2e4 * base.magneticFieldTesla);
+  const totalLifespanGyr = significant(base.totalLifespanGyr),
+    ageGyr = significant(clamp(base.ageGyr, 0, totalLifespanGyr));
+  return {
+    massKg,
+    massEarth: significant(massKg / EARTH_MASS),
+    massSolar: significant(massKg / SOLAR_MASS),
+    radiusKm,
+    surfaceTempK,
+    luminositySolar: significant(base.luminositySolar),
+    densityGcm3: significant(massKg / (volumeFactor * radiusKm ** 3)),
+    surfaceGravityG: significant(g),
+    rotationPeriodHours: significant(base.rotationPeriodHours),
+    magneticFieldTesla: significant(base.magneticFieldTesla),
+    atmosphereAtm: significant(base.atmosphereAtm),
+    esi: significant(clamp(base.esi)),
+    distanceLy: significant(base.distanceLy),
+    ageGyr,
+    totalLifespanGyr,
+    remainingLifeGyr: significant(Math.max(0, base.totalLifespanGyr - base.ageGyr)),
+    lifeProgress: significant(clamp(base.ageGyr / base.totalLifespanGyr)),
+    ...(base.spectralClass ? { spectralClass: base.spectralClass } : {}),
+    hasSolidSurface: base.hasSolidSurface,
+    radiationSvPerHr: significant(
+      realId === 1
+        ? (2.7e-7 * (1 + 12 + 2e4 * 0.000031)) / (1 + 12 * base.atmosphereAtm + 2e4 * base.magneticFieldTesla)
+        : dose,
+    ),
+    tidalGradientGPerM: significant((2 * g) / (radiusKm * 1000)),
+  };
+}
+
+// Each low-byte interval is an addressable subtype stratum. Flattened abundance
+// models a survey biased toward detectable objects; even the rarest gets a slot.
+const strata: SubtypeDefinition[] = [...SUBTYPES];
+const surveyWeight = (d: SubtypeDefinition) => pow10(0.12 * (log10(d.baseCosmicAbundance) - 20));
+const weights = SUBTYPES.map(surveyWeight);
+const weightSum = weights.reduce((a, b) => a + b, 0);
+let cumulative = 0;
+for (let i = 0; i < SUBTYPES.length; i++) {
+  cumulative += weights[i];
+  const end = SUBTYPES.length + Math.round(((256 - SUBTYPES.length) * cumulative) / weightSum);
+  while (strata.length < end) strata.push(SUBTYPES[i]);
+}
+const addresses = new Map(SUBTYPES.map((d) => [d.id, strata.flatMap((value, i) => (value === d ? [i] : []))]));
+const starSpectral = (t: number, lumClass: string) => {
+  const bands: [number, number, string][] = [
+    [30000, 60000, 'O'],
+    [10000, 30000, 'B'],
+    [7500, 10000, 'A'],
+    [6000, 7500, 'F'],
+    [5200, 6000, 'G'],
+    [3700, 5200, 'K'],
+    [2200, 3700, 'M'],
+  ];
+  const [low, high, type] = bands.find(([lo]) => t >= lo) ?? bands[bands.length - 1];
+  return type + Math.floor(clamp((high - t) / (high - low), 0, 0.999) * 10) + ' ' + lumClass;
+};
+
+function sampleReference(d: SubtypeDefinition, rng: RandomSource): PrimaryPhysics {
+  const u = rng(),
+    isStar = d.category === 'star',
+    isHole = d.category === 'black_hole';
+  let massKg = randLogRange(rng, ...d.massKgRange),
+    radiusKm: number;
+  if (isHole) {
+    radiusKm = (2.95325 * massKg) / SOLAR_MASS;
+  } else {
+    const rho = randLogRange(rng, ...d.densityRange);
+    const low = Math.max(d.radiusKmRange[0], radiusFor(d.massKgRange[0], rho));
+    const high = Math.min(d.radiusKmRange[1], radiusFor(d.massKgRange[1], rho));
+    const fraction = isStar ? clamp(0.8 * u + 0.2 * rng()) : rng();
+    radiusKm = exp(lerp(ln(low), ln(Math.max(low, high)), fraction));
+    massKg = clamp(volumeFactor * rho * radiusKm ** 3, ...d.massKgRange);
+  }
+  const fraction = isStar ? clamp(0.85 * u + 0.15 * rng()) : rng();
+  const surfaceTempK = exp(lerp(ln(d.tempKRange[0]), ln(d.tempKRange[1]), fraction));
+  const temperatureFit = clamp(1 - Math.abs(surfaceTempK - 287) / 320);
+  const esi = lerp(d.esiRange[0], d.esiRange[1], 0.62 * temperatureFit + 0.38 * rng());
+  const luminositySolar = isHole
+    ? (massKg / SOLAR_MASS) * 32000 * randLogRange(rng, 1e-11, 0.8)
+    : thermal(radiusKm, surfaceTempK);
+  let spectralClass: string | undefined;
+  if (d.id === 'white_dwarf') spectralClass = pickOne(rng, d.spectralClasses!);
+  else if (isStar)
+    spectralClass = starSpectral(
+      surfaceTempK,
+      d.id.includes('supergiant') ? 'Ia' : d.id.includes('giant') ? 'III' : 'V',
+    );
+  const totalLifespanGyr = isHole ? 2e58 * (massKg / SOLAR_MASS) ** 3 : randLogRange(rng, ...d.lifespanGyrRange);
+  return {
+    massKg,
+    radiusKm,
+    surfaceTempK,
+    luminositySolar,
+    esi,
+    rotationPeriodHours: isHole ? (0.000455 * massKg) / SOLAR_MASS / 3600 : randLogRange(rng, ...d.spinHoursRange),
+    magneticFieldTesla: randLogRange(rng, ...d.magneticTeslaRange),
+    atmosphereAtm: randLogRange(rng, ...d.atmRange),
+    distanceLy: randLogRange(rng, ...d.distanceLyRange),
+    ageGyr: 0,
+    totalLifespanGyr,
+    spectralClass,
+    hasSolidSurface: d.hasSolidSurface,
+  };
+}
+
+function modifiers(d: SubtypeDefinition, progress: number) {
+  const n = clamp(progress) * 15,
+    left = Math.floor(n),
+    f = n - left;
+  const a = d.timeSlices[left],
+    b = d.timeSlices[Math.min(left + 1, 15)];
+  return {
+    tempMultiplier: lerp(a.tempMultiplier, b.tempMultiplier, f),
+    radiusMultiplier: lerp(a.radiusMultiplier, b.radiusMultiplier, f),
+    luminosityMultiplier: lerp(a.luminosityMultiplier, b.luminosityMultiplier, f),
+  };
+}
+type Modifiers = Pick<TimeSliceInfo, 'tempMultiplier' | 'radiusMultiplier' | 'luminosityMultiplier'>;
+const unity: Modifiers = { tempMultiplier: 1, radiusMultiplier: 1, luminosityMultiplier: 1 };
+function evolve(
+  base: PrimaryPhysics,
+  d: SubtypeDefinition,
+  to: Modifiers,
+  from: Modifiers,
+  ageGyr: number,
+  realId?: number,
+) {
+  const t = to.tempMultiplier / from.tempMultiplier,
+    r = to.radiusMultiplier / from.radiusMultiplier;
+  const temp = base.surfaceTempK * t,
+    hole = d.category === 'black_hole';
+  const surface = d.category === 'terrestrial' || d.category === 'small_body';
+  let spectralClass = base.spectralClass;
+  if (d.id === 'brown_dwarf') {
+    spectralClass = temp >= 2400 ? 'M' : temp >= 1300 ? 'L' : temp >= 500 ? 'T' : 'Y';
+  } else if (!realId && d.category === 'star' && d.id !== 'white_dwarf') {
+    spectralClass = starSpectral(temp, d.id.includes('supergiant') ? 'Ia' : d.id.includes('giant') ? 'III' : 'V');
+  }
+  return physicalState(
+    {
+      ...base,
+      spectralClass,
+      ageGyr,
+      radiusKm: base.radiusKm * r,
+      surfaceTempK: temp,
+      massKg: hole ? base.massKg * r : base.massKg,
+      luminositySolar:
+        base.luminositySolar * (hole ? to.luminosityMultiplier / from.luminosityMultiplier : r * r * t ** 4),
+      rotationPeriodHours: base.rotationPeriodHours * (hole ? r : r * r),
+      magneticFieldTesla: base.magneticFieldTesla / (r * r),
+      atmosphereAtm: base.atmosphereAtm * (surface ? clamp(t, 0.1, 5) / (r * r) : 1),
+      esi: surface
+        ? clamp(
+            base.esi * exp((Math.abs(base.surfaceTempK - 288) - Math.abs(temp - 288)) / 220),
+            0,
+            realId === 1 ? 1 : 0.999,
+          )
+        : base.esi,
+    },
+    d.category,
+    realId,
+  );
+}
+
+function ageAtSlice(d: SubtypeDefinition, life: number, i: number) {
+  if (i === 1 && d.category === 'terrestrial') return Math.min(life, 0.012);
+  if (i === 15 && d.id === 'hot_jupiter') return Math.max(0, life - 3 / 365.25e9);
+  if (i === 15 && ['red_supergiant', 'blue_giant_ob', 'blue_supergiant'].includes(d.id))
+    return Math.max(0, life - 420 / 1e9);
+  // Accretion episodes and cooling sequences can finish long before evaporation.
+  const span = d.category === 'black_hole' ? Math.min(life, 12) : life;
+  return span * lerp(0.0001, 0.999, i / 15);
+}
+function ageText(age: number) {
+  if (age < 0.001) return tx((age * 1e9).toFixed(0) + ' 年', (age * 1e9).toFixed(0) + ' yr');
+  if (age < 0.1) return tx((age * 1e3).toFixed(1) + ' 百万年', (age * 1e3).toFixed(1) + ' Myr');
+  return tx((age * 10).toFixed(1) + ' 亿年', age.toFixed(2) + ' Gyr');
+}
+
+const anomalyWeight: Record<Rarity, number> = { N: 24, R: 13, SR: 5, SSR: 2, UR: 0.6 };
+const physicalTags = [...PHYSICAL_ANOMALIES].sort(
+  (a, b) => RARITY_ORDER.indexOf(a.rarity) - RARITY_ORDER.indexOf(b.rarity),
+);
+function plainTag({ id, name, description, rarity, isCivilization }: AnomalyDefinition): AnomalyTag {
+  return {
+    id,
+    name: { ...name },
+    description: { ...description },
+    rarity,
+    ...(isCivilization ? { isCivilization: true } : {}),
+  };
+}
+function discover(d: SubtypeDefinition, p: PhysicsData, lo: number, i: number): AnomalyTag[] {
+  // Independent uniform quantiles in the identity are rotated by epoch. A pack
+  // may condition a proposal on one of these quantiles without changing a card.
+  const physicalQ = ((lo + 7919 * i) & 65535) / 65536;
+  const sparkQ = (((lo >>> 16) + 3571 * i) & 65535) / 65536;
+  const tags: AnomalyTag[] = [];
+  if (physicalQ < 0.15) {
+    const pool = physicalTags.filter((a) => a.eligible(d.category, d.id, p));
+    if (pool.length)
+      tags.push(
+        plainTag(
+          pickWeighted(
+            () => physicalQ / 0.15,
+            pool,
+            (a) => anomalyWeight[a.rarity],
+          ),
+        ),
+      );
+  }
+  if (sparkQ < 0.003) {
+    const pool = CIVILIZATION_SPARKS.filter((a) => a.eligible(d.category, d.id, p));
+    if (pool.length) tags.push(plainTag(pickWeighted(createRng(lo, i, 77), pool, (a) => anomalyWeight[a.rarity])));
+  }
+  return tags;
+}
+
+type RGB = VisualParams['primaryColor'];
+/** sRGB blackbody approximation from a Planckian-locus chromaticity fit. */
+export function blackbodyRgb(kelvin: number): RGB {
+  const t = clamp(kelvin, 1000, 40000) / 100;
+  const red = t <= 66 ? 255 : 329.698727446 * exp(-0.1332047592 * ln(t - 60));
+  const green =
+    t <= 66 ? 99.4708025861 * ln(t) - 161.1195681661 : 288.1221695283 * exp(-0.0755148492 * ln(t - 60));
+  const blue = t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231 * ln(t - 10) - 305.0447927307;
+  return [red, green, blue].map((v) => significant(clamp(v / 255))) as RGB;
+}
+
+export function computeVisualParams(
+  physics: PhysicsData,
+  subtype: CelestialSubtypeId,
+  seedHi: number,
+  seedLo: number,
+  overrides: Partial<VisualParams> = {},
+  anomalies: readonly AnomalyTag[] = [],
+  biosphere: BiosphereProfile = STERILE_BIOSPHERE,
+  realCatalogId?: number,
+): VisualParams {
+  const d = SUBTYPE_MAP[subtype],
+    c = d.category,
+    rng = createRng(seedHi, seedLo, 0x51a7);
+  const paint = (color: RGB): RGB =>
+    color.map((channel) => significant(clamp(channel * randRange(rng, 0.9, 1.1)))) as RGB;
+  const stellar = c === 'star',
+    gas = c === 'gas_giant',
+    solid = c === 'terrestrial',
+    small = c === 'small_body',
+    hole = c === 'black_hole',
+    compact = c === 'compact';
+  const t = physics.surfaceTempK,
+    pressure = physics.atmosphereAtm;
+  const realHasRing =
+    realCatalogId === 14 || realCatalogId === 47 || realCatalogId === 48 || realCatalogId === 13 || realCatalogId === 25;
+  const baseRingChance = solid ? d.ringChance * 0.45 : d.ringChance;
+  const hasRings =
+    realCatalogId !== undefined
+      ? realHasRing || Boolean(overrides.hasRings)
+      : rng() < baseRingChance || anomalies.some((a) => a.id === 'tidal_stream');
+  const ringGeom = selectRingGeometry({
+    subtype,
+    category: c,
+    realCatalogId,
+    hasRings,
+    rng,
+  });
+  const atmo = clamp(log10(1 + pressure * 12) * 0.62, 0, 1.35);
+  const primary = stellar ? blackbodyRgb(t) : paint(d.basePrimary);
+
+  const solventMeta = SOLVENT_LABELS[biosphere.solvent];
+  const hasExoticSurfaceSea =
+    solid &&
+    (biosphere.solvent === 'liquid_methane' ||
+      biosphere.solvent === 'liquid_co2' ||
+      biosphere.solvent === 'liquid_nitrogen');
+  const hasWaterSea = solid && pressure > 0.006 && t > 245 && t < 375;
+
+  const oceanLevel = hasWaterSea
+    ? subtype === 'ocean_world'
+      ? 0.92
+      : clamp(Math.max(0.32, physics.esi * 0.76))
+    : hasExoticSurfaceSea
+      ? clamp(randRange(rng, 0.42, 0.74))
+      : solid && subtype === 'ice_moon' && t >= 84 && t <= 118 && pressure >= 0.5
+        ? 0.36 // Titan-like hydrocarbon seas even when sterile
+        : 0;
+
+  const lavaLevel = solid ? clamp((t - 830) / 700) : 0;
+  const iceLevel = solid || small ? clamp((265 - t) / 100) : 0;
+
+  // Choose SpaceEngineG geological biome style
+  let biomeStyle: PlanetBiomeStyle = 'barren';
+  if (solid) {
+    if (subtype === 'lava_world' || lavaLevel > 0.35) biomeStyle = 'lava';
+    else if (subtype === 'eyeball_planet') biomeStyle = 'eyeball';
+    else if (hasExoticSurfaceSea || (subtype === 'ice_moon' && t >= 84 && t <= 118 && pressure >= 0.5))
+      biomeStyle = 'exotic_sea';
+    else if (subtype === 'ice_moon' || (iceLevel > 0.68 && oceanLevel < 0.25)) biomeStyle = 'ice';
+    else if (oceanLevel > 0.25 || subtype === 'temperate_terrestrial' || subtype === 'ocean_world')
+      biomeStyle = 'temperate';
+    else if (subtype === 'desert_planet' || subtype === 'carbon_diamond_planet') biomeStyle = 'desert';
+    else biomeStyle = 'barren';
+  }
+
+  const oceanColor: RGB = hasExoticSurfaceSea
+    ? solventMeta.oceanColor
+    : subtype === 'ice_moon' && t >= 84 && t <= 118 && pressure >= 0.5
+      ? SOLVENT_LABELS.liquid_methane.oceanColor
+      : SOLVENT_LABELS.liquid_water.oceanColor;
+
+  const shallowOceanColor: RGB = hasExoticSurfaceSea
+    ? solventMeta.shallowColor
+    : subtype === 'ice_moon' && t >= 84 && t <= 118 && pressure >= 0.5
+      ? SOLVENT_LABELS.liquid_methane.shallowColor
+      : SOLVENT_LABELS.liquid_water.shallowColor;
+
+  const atmoBase: RGB = stellar
+    ? primary
+    : biosphere.hasLife && solventMeta.atmoTint && !gas
+      ? paint(solventMeta.atmoTint)
+      : paint(d.baseAtmo);
+
+  const cloudColor: RGB =
+    biosphere.solvent === 'sulfuric_cloud' || (solid && pressure > 20 && t > 420)
+      ? [0.96, 0.85, 0.56]
+      : biosphere.solvent === 'liquid_methane' || (subtype === 'ice_moon' && pressure > 0.5)
+        ? [0.92, 0.72, 0.42]
+        : biosphere.solvent === 'liquid_co2'
+          ? [0.88, 0.96, 0.93]
+          : biosphere.solvent === 'liquid_nitrogen'
+            ? [0.85, 0.90, 1.0]
+            : [0.96, 0.97, 1.0];
+
+  const biosphereCoverage = biosphere.hasLife
+    ? [0, 0.24, 0.48, 0.76, 0.84, 0.9][biosphere.complexityLevel]
+    : 0;
+
+  let nightGlowMode: NightGlowMode = 'none';
+  let nightGlowColor: RGB = [1.0, 0.78, 0.42];
+  let nightGlowIntensity = 0;
+
+  if (biosphere.hasCityLights) {
+    nightGlowMode = 'cities';
+    nightGlowColor = biosphere.biolumColor ?? [1.0, 0.78, 0.42];
+    nightGlowIntensity = 1.15;
+  } else if (biosphere.hasLife && biosphere.complexityLevel >= 2) {
+    nightGlowMode = 'biolum';
+    nightGlowColor = biosphere.biolumColor ?? [0.18, 0.92, 0.78];
+    nightGlowIntensity = biosphere.complexityLevel >= 3 ? 0.85 : 0.48;
+  } else if (lavaLevel > 0.12) {
+    nightGlowMode = 'lava_vents';
+    nightGlowColor = [1.0, 0.36, 0.06];
+    nightGlowIntensity = clamp(lavaLevel * 1.1, 0, 1.2);
+  }
+
+  // Polar aurora curtains on magnetized worlds with atmospheres
+  const magScore = log10(1 + physics.magneticFieldTesla / 1e-5);
+  const auroraIntensity =
+    (solid || gas) && atmo > 0.15 && magScore > 0.35
+      ? clamp((magScore * 0.28) * clamp(atmo, 0.2, 1), 0, 1.05)
+      : 0;
+  const auroraColor: RGB = gas
+    ? [0.68, 0.32, 1.0] // Hydrogen-UV magenta-violet aurora on giants
+    : biosphere.solvent === 'liquid_methane' || biosphere.solvent === 'liquid_nitrogen'
+      ? [0.48, 0.62, 1.0]
+      : [0.18, 0.96, 0.62]; // Oxygen emerald-cyan aurora
+
+  const iceLineaeStrength =
+    solid && (subtype === 'ice_moon' || biomeStyle === 'ice')
+      ? clamp(0.45 + randRange(rng, 0.2, 0.55))
+      : 0;
+
+  const rayleighStrength = solid || gas ? clamp(atmo * 1.25, 0, 1.85) : 0;
+
+  const solarTex = realCatalogId !== undefined ? REAL_SOLAR_TEXTURES[realCatalogId] : undefined;
+
+  return {
+    shaderType: c,
+    primaryColor: primary,
+    secondaryColor: stellar ? (primary.map((v) => v * 0.65) as RGB) : paint(d.baseSecondary),
+    accentColor: stellar ? blackbodyRgb(t * 1.25) : paint(d.baseAccent),
+    atmosphereColor: atmoBase,
+    atmosphereIntensity: stellar ? 0.8 : atmo,
+    hasRings,
+    ringTilt: randRange(rng, -0.58, 0.58),
+    ringInner: ringGeom.ringInner,
+    ringOuter: ringGeom.ringOuter,
+    ringDensity: ringGeom.ringDensity,
+    ringStyle: ringGeom.ringStyle,
+    cloudCover: gas ? randRange(rng, 0.6, 1) : solid ? clamp(atmo * randRange(rng, 0.22, 0.85)) : 0,
+    oceanLevel,
+    lavaLevel,
+    iceLevel,
+    craterDepth: small ? randRange(rng, 0.36, 0.94) : solid ? clamp(0.48 - atmo * 0.28) : 0,
+    deformAmount: small ? randRange(rng, 0.09, 0.44) : 0,
+    cometTailIntensity:
+      subtype === 'long_period_comet' || subtype === 'interstellar_visitor' ? clamp((t - 30) / 220) : 0,
+    spinSpeed: significant(clamp((2 * Math.PI) / (3600 * physics.rotationPeriodHours), 1e-10, 20)),
+    axialTilt: randRange(rng, 0, 1.5),
+    noiseFreq: randRange(rng, 1.7, 8.2),
+    bandIntensity: gas ? randRange(rng, 0.4, 1) : 0,
+    stormSpotIntensity: gas ? randRange(rng, 0.15, 0.95) : 0,
+    coronaIntensity: stellar ? clamp(0.25 + t / 32000) : 0,
+    surfaceTempK: t,
+    jetIntensity: compact ? randRange(rng, 0.55, 1) : hole ? 0.32 : 0,
+    dipoleIntensity: compact ? clamp(0.3 + log10(1 + physics.magneticFieldTesla) / 16) : 0,
+    accretionIntensity: hole ? clamp(0.13 + log10(1 + physics.luminositySolar) / 16) : 0,
+    dopplerStrength: hole ? randRange(rng, 0.55, 0.97) : 0,
+    seedFloat: rng() * 1000,
+    biomeStyle,
+    oceanColor,
+    shallowOceanColor,
+    floraColor: biosphere.floraPalette,
+    biosphereCoverage,
+    cloudColor,
+    nightGlowMode,
+    nightGlowColor,
+    nightGlowIntensity,
+    auroraIntensity,
+    auroraColor,
+    iceLineaeStrength,
+    rayleighStrength,
+    ...(solarTex
+      ? {
+          surfaceTextureKey: solarTex.surface,
+          nightTextureKey: solarTex.night,
+          auxTextureKey: solarTex.aux,
+        }
+      : {}),
+    ...(Object.keys(overrides).length ? structuredClone(overrides) : overrides),
+  };
+}
+
+const names = [
+  ['余烬', 'Ember'],
+  ['回声', 'Echo'],
+  ['霜线', 'Frostline'],
+  ['沧海', 'Pelagic'],
+  ['长夜', 'Nightfall'],
+  ['弦歌', 'Canticle'],
+  ['白帆', 'Whitesail'],
+  ['远汀', 'Farshore'],
+  ['迟光', 'Afterlight'],
+  ['渡鸦', 'Corvus'],
+  ['弧灯', 'Arclight'],
+  ['潮痕', 'Tidemark'],
+] as const;
+
+/** customName is the optional local display alias stored with a collection record. */
+export function generateBodyFromIdentity(params: BodyIdentity & { customName?: string }): CelestialBody {
+  const { isReal, timeSliceIndex: i } = params,
+    hi = params.seedHi,
+    lo = isReal ? (params.realCatalogId ?? params.seedLo) : params.seedLo;
+  if (
+    ![hi, lo, params.seedLo].every((n) => Number.isInteger(n) && n >= 0 && n <= 0xffffffff) ||
+    !Number.isInteger(i) ||
+    i < 0 ||
+    i > 15
+  )
+    throw new RangeError('Invalid celestial identity');
+  const real = isReal ? REAL_CATALOG_MAP.get(lo) : undefined;
+  if (isReal && !real) throw new RangeError('Unknown real catalog ID: ' + lo);
+  const d = real ? SUBTYPE_MAP[real.subtype] : strata[hi & 255];
+  const hex = idHex(hi, lo),
+    number = seed64(hi, lo),
+    rng = createRng((hi & 0xfff000ff) >>> 0, lo, 0xface);
+  const nameRng = createRng(hi, lo, 0xcafe),
+    stem = pickOne(nameRng, names),
+    suffix = String(randInt(nameRng, 10, 999));
+  const name = params.customName?.trim()
+    ? tx(params.customName, params.customName)
+    : real
+      ? { ...real.name }
+      : tx(stem[0] + ' ' + suffix, stem[1] + ' ' + suffix);
+  let physics: PhysicsData, timeSlice: TimeSliceInfo;
+  if (real) {
+    // Epoch zero is the published reference. Subsequent archival slices model a
+    // short interval near it; the scrubber spans the entire evolutionary track.
+    physics = physicalState({ ...real, hasSolidSurface: d.hasSolidSurface }, d.category, lo);
+    const age = ageText(physics.ageGyr);
+    timeSlice = {
+      index: i,
+      stageLabel: tx('星表观测历元', 'Catalog epoch'),
+      narrative: { ...real.lore },
+      cosmicMomentLabel: tx('观测年龄 ' + age.zh, 'Observed age ' + age.en),
+      ...unity,
+    };
+    if (i > 0) {
+      const windowYears = Math.min(12000, real.ageGyr * 1e7, (real.totalLifespanGyr - real.ageGyr) * 1e7);
+      const years = (windowYears * i) / 15;
+      if (years > 0) {
+        const phase = d.category === 'black_hole' ? 0.5 : physics.lifeProgress;
+        const phaseSpan = d.category === 'black_hole' ? 0.01 : real.totalLifespanGyr;
+        const from = modifiers(d, phase),
+          to = modifiers(d, clamp(phase + years / (1e9 * phaseSpan)));
+        physics = evolve(physics, d, to, from, real.ageGyr + years / 1e9, lo);
+        const elapsed = Number(years.toPrecision(4));
+        timeSlice = {
+          index: i,
+          stageLabel: tx('近历元推演', 'Near-epoch projection'),
+          narrative: tx(
+            '从星表观测历元向后推演 ' + elapsed + ' 年。' + real.lore.zh,
+            'Modelled ' + elapsed + ' years after the catalog epoch. ' + real.lore.en,
+          ),
+          cosmicMomentLabel: tx('参考历元 +' + elapsed + ' 年', 'Catalog epoch +' + elapsed + ' yr'),
+          tempMultiplier: to.tempMultiplier / from.tempMultiplier,
+          radiusMultiplier: to.radiusMultiplier / from.radiusMultiplier,
+          luminosityMultiplier: physics.luminositySolar / real.luminositySolar,
+        };
+      } else {
+        const seconds = 16 - i;
+        timeSlice = {
+          ...timeSlice,
+          stageLabel: tx('撞击前的最后时刻', 'Final approach'),
+          cosmicMomentLabel: tx('撞击前 ' + seconds + ' 秒', seconds + ' s before impact'),
+          narrative: tx(
+            '距撞击只剩 ' + seconds + ' 秒，冲击参数来自陨坑重建。',
+            'Only ' +
+              seconds +
+              ' seconds remain until impact. Shock parameters are reconstructed from the crater.',
+          ),
+        };
+      }
+    }
+    if (real.catalogId === 2 && i === 0) {
+      timeSlice.stageLabel = tx('主序中年', 'Mid-main sequence');
+      timeSlice.narrative = tx(
+        '太阳已平静燃烧约 46 亿年，核心中的氢仍在转化为氦。',
+        'The Sun has burned steadily for about 4.6 billion years. Hydrogen still fuses into helium in its core.',
+      );
+    }
+  } else {
+    const base = sampleReference(d, rng),
+      stage = d.timeSlices[i];
+    // Twelve address bits resolve neighbours within a structural survey field.
+    // They retain independent photometry, spin, distance, names and shader seeds.
+    const detail = createRng(hi, lo, 0x5eed);
+    base.distanceLy = clamp(base.distanceLy * randRange(detail, 0.97, 1.03), ...d.distanceLyRange);
+    if (d.category !== 'black_hole') {
+      base.surfaceTempK = clamp(base.surfaceTempK * randRange(detail, 0.99, 1.01), ...d.tempKRange);
+      base.rotationPeriodHours = clamp(
+        base.rotationPeriodHours * randRange(detail, 0.98, 1.02),
+        ...d.spinHoursRange,
+      );
+      base.luminositySolar = thermal(base.radiusKm, base.surfaceTempK);
+    }
+    physics = evolve(base, d, stage, unity, ageAtSlice(d, base.totalLifespanGyr, i));
+    const age = ageText(physics.ageGyr);
+    const ageLabel =
+      physics.ageGyr > 13.8
+        ? tx('未来推演 · 年龄 ' + age.zh, 'Future projection · age ' + age.en)
+        : tx('年龄 ' + age.zh, 'Age ' + age.en);
+    timeSlice = {
+      ...stage,
+      stageLabel: { ...stage.stageLabel },
+      narrative: { ...stage.narrative },
+      cosmicMomentLabel: ageLabel,
+    };
+    if (i === 8 && d.category === 'star' && d.id.includes('dwarf') && d.id !== 'white_dwarf')
+      timeSlice.narrative = tx(
+        '主序中年，已平静燃烧 ' + age.zh + '。',
+        'At mid-main sequence, it has burned steadily for ' + age.en + '.',
+      );
+  }
+  const anomalies = real
+    ? real.specialAnomalies.map((a) => ({ ...a, name: { ...a.name }, description: { ...a.description } }))
+    : discover(d, physics, lo, i);
+  const biosphere = generateBiosphere({
+    seedHi: hi,
+    seedLo: lo,
+    timeSliceIndex: i,
+    category: d.category,
+    subtype: d.id,
+    physics,
+    isReal,
+    realCatalogId: real?.catalogId,
+    hasCivilizationSparkAnomaly: anomalies.some((a) => a.isCivilization),
+  });
+  const result = computeCelestialScore(physics, {
+    category: d.category,
+    subtype: d.id,
+    anomalies,
+    biosphere,
+    prominenceRank: real?.prominenceRank,
+    omitLongevityInScore: real?.omitLongevityInScore,
+    shockPressureGPa: real?.shockPressureGPa,
+    peakPowerWatts: real?.peakPowerWatts,
+  });
+  const visual = computeVisualParams(physics, d.id, hi, lo, real?.visualOverrides, anomalies, biosphere, real?.catalogId);
+  const atmosphereDetail = generateAtmosphereDetail({
+    seedHi: hi,
+    seedLo: lo,
+    category: d.category,
+    subtype: d.id,
+    physics,
+    biosphere,
+    isReal,
+    realCatalogId: real?.catalogId,
+  });
+  const oceanDetail = generateOceanDetail({
+    seedHi: hi,
+    seedLo: lo,
+    category: d.category,
+    subtype: d.id,
+    physics,
+    biosphere,
+    oceanLevelVisual: visual.oceanLevel,
+    isReal,
+    realCatalogId: real?.catalogId,
+  });
+  const companions = generateCompanionSystem({
+    seedHi: hi,
+    seedLo: lo,
+    category: d.category,
+    subtype: d.id,
+    physics,
+    isReal,
+    realCatalogId: real?.catalogId,
+  });
+  return {
+    uid: (real ? 'R' : 'P') + '-' + hex + '-' + i,
+    idHex: hex,
+    serialDisplay: 'NO. ' + ((number * 1000000000000000000000000n) / (1n << 64n) + 1n).toString(),
+    seedHi: hi,
+    seedLo: lo,
+    isReal,
+    ...(real ? { realCatalogId: lo, lore: { ...real.lore } } : {}),
+    timeSliceIndex: i,
+    name,
+    designation: real?.designation ?? 'DSO ' + hex.slice(0, 8) + '-' + hex.slice(8),
+    category: d.category,
+    subtype: d.id,
+    ...result,
+    physics,
+    timeSlice,
+    survival: calculateSurvival(physics, d.category, d.id, anomalies, isReal, real?.catalogId, biosphere),
+    biosphere,
+    atmosphereDetail,
+    oceanDetail,
+    companions,
+    anomalies,
+    visual,
+  };
+}
+
+export function generateNamingPackBody(promptText: string): CelestialBody {
+  const { seedHi, seedLo } = hashStringToSeed64(promptText),
+    start = (seedHi >>> 16) & 15;
+  let best = generateBodyFromIdentity({ isReal: false, seedHi, seedLo, timeSliceIndex: start });
+  const interest = (b: CelestialBody) =>
+    b.score / 300 + b.anomalies.reduce((n, a) => n + 1 + Number(!!a.isCivilization) * 4, 0);
+  // Survey four epochs of the full 64-bit hash. The winning epoch is on the wire,
+  // so sharing a named observation requires neither its private text nor a source flag.
+  for (let n = 1; n < 4; n++) {
+    const candidate = generateBodyFromIdentity({
+      isReal: false,
+      seedHi,
+      seedLo,
+      timeSliceIndex: (start + n * 5) & 15,
+    });
+    if (interest(candidate) > interest(best)) best = candidate;
+  }
+  return best;
+}
+
+export function previewBodyAtEvolutionProgress(body: CelestialBody, progress01: number) {
+  const progress = clamp(Number.isFinite(progress01) ? progress01 : body.physics.lifeProgress);
+  if (progress === body.physics.lifeProgress)
+    return structuredClone({
+      physics: body.physics,
+      visual: body.visual,
+      survival: body.survival,
+      stageLabel: body.timeSlice.stageLabel,
+    });
+  const d = SUBTYPE_MAP[body.subtype],
+    real = body.isReal ? REAL_CATALOG_MAP.get(body.realCatalogId!) : undefined;
+  const observed = body.physics.lifeProgress;
+  const phaseAtObservation = body.isReal
+    ? d.category === 'black_hole'
+      ? 0.5
+      : observed
+    : body.timeSliceIndex / 15;
+  const phase =
+    progress < observed
+      ? (phaseAtObservation * progress) / observed
+      : lerp(phaseAtObservation, 1, (progress - observed) / (1 - observed));
+  const physics = evolve(
+    body.physics,
+    d,
+    modifiers(d, phase),
+    modifiers(d, phaseAtObservation),
+    progress * body.physics.totalLifespanGyr,
+    body.realCatalogId,
+  );
+  const visual = computeVisualParams(
+    physics,
+    d.id,
+    body.seedHi,
+    body.seedLo,
+    real?.visualOverrides,
+    body.anomalies,
+    body.biosphere,
+    body.realCatalogId,
+  );
+  if (real) {
+    // Archive paint is calibrated at the observed epoch. Reapply its offset to
+    // the evolved model so water can freeze, clouds disperse and crust melt.
+    const atRest = computeVisualParams(body.physics, d.id, body.seedHi, body.seedLo, {}, body.anomalies, body.biosphere, body.realCatalogId);
+    const atEpoch = computeVisualParams(physics, d.id, body.seedHi, body.seedLo, {}, body.anomalies, body.biosphere, body.realCatalogId);
+    const fields = ['oceanLevel', 'iceLevel', 'lavaLevel', 'atmosphereIntensity', 'cloudCover'] as const;
+    for (const key of fields) {
+      if (real.visualOverrides[key] === undefined) continue;
+      const adjusted =
+        atRest[key] > 0
+          ? (atEpoch[key] * body.visual[key]) / atRest[key]
+          : body.visual[key] + atEpoch[key] - atRest[key];
+      visual[key] = clamp(adjusted, 0, key === 'atmosphereIntensity' ? 1.5 : 1);
+    }
+  }
+  return {
+    physics,
+    visual,
+    survival: calculateSurvival(physics, d.category, d.id, body.anomalies, body.isReal, body.realCatalogId, body.biosphere),
+    stageLabel: d.timeSlices[Math.round(phase * 15)].stageLabel,
+  };
+}
+
+function allowed(d: Pick<SubtypeDefinition, 'category' | 'id'>, pack: PackDefinition) {
+  return (
+    (!pack.allowedCategories || pack.allowedCategories.includes(d.category)) &&
+    (!pack.allowedSubtypes || pack.allowedSubtypes.includes(d.id))
+  );
+}
+const weightByPack = (d: SubtypeDefinition, pack: PackDefinition) =>
+  surveyWeight(d) * (pack.id === 'solar_nostalgia' && d.category === 'small_body' ? 5 : 1);
+function proposal(rng: RandomSource, d: SubtypeDefinition, pack: PackDefinition, target: Rarity): BodyIdentity {
+  const i = randInt(rng, 0, 15),
+    high = randInt(rng, 0, 0xffffff) * 256 + pickOne(rng, addresses.get(d.id)!);
+  let low = randInt(rng, 0, 65535),
+    upper = randInt(rng, 0, 65535);
+  if ((target === 'SSR' || target === 'UR') && rng() < 0.8) {
+    // Stratify uncommon observations in the high tail of the physical-event CDF.
+    const quantile = rng() < 0.6 ? randRange(rng, 0.85, 1) : rng();
+    low = (Math.floor(quantile * 0.15 * 65536) - 7919 * i) & 65535;
+  }
+  if (pack.civilizationBoost && rng() < 0.003 * (pack.civilizationBoost - 1))
+    upper = (randInt(rng, 0, 195) - 3571 * i) & 65535;
+  return { isReal: false, seedHi: high, seedLo: upper * 65536 + low, timeSliceIndex: i };
+}
+
+// Reference fields found by surveying the v1 identity space. Each triple is just
+// an ordinary (high word, low word, epoch). Twelve neighbouring address bits
+// remain free. Every candidate, including the original field, is scored again.
+const referenceFields: Record<Rarity, readonly (readonly [number, number, number])[]> = {
+  N: [
+    [783274988, 1225662091, 7],
+    [4168122349, 1051129508, 5], // blue giants
+    [1148787271, 1373750304, 7],
+    [1903308359, 1191895968, 12], // minor bodies
+    [2095633810, 1870989085, 3],
+    [4034454678, 2934181881, 1], // potentially habitable worlds
+  ],
+  R: [
+    [645272856, 33610944, 15],
+    [1668965605, 3280158819, 15], // blue giants
+    [3187758389, 1605402937, 0],
+    [500094032, 2036100240, 13], // minor bodies
+    [1148787341, 1373750304, 7],
+    [4038834575, 805749635, 6], // potentially habitable worlds
+  ],
+  SR: [
+    [981233133, 270074368, 2],
+    [4038834459, 805749635, 6], // blue giants
+    [963628104, 114594214, 13],
+    [425105208, 1958326694, 12], // minor bodies
+    [2216537610, 3147653280, 10],
+    [3118945413, 2051711076, 12], // potentially habitable worlds
+  ],
+  SSR: [
+    [2260543256, 2761756607, 9],
+    [2673272804, 726824064, 14], // blue giants
+    [1116439121, 1375062202, 3],
+    [3510315600, 3889893220, 9], // minor bodies
+    [4183379586, 2216528433, 5],
+    [1913539462, 2671227133, 12], // potentially habitable worlds
+  ],
+  UR: [
+    [1888068891, 2628488018, 5],
+    [3510315757, 3889893220, 9], // blue giants
+    [2989392973, 1825566776, 10],
+    [1425905482, 3619759607, 0], // minor bodies
+    [1116439191, 1375062202, 3],
+    [1080294022, 1516524705, 15], // potentially habitable worlds
+  ],
+};
+
+export function generateBodyForTargetRarity(
+  targetRarity: Rarity,
+  pack: PackDefinition,
+  rngSeed: number,
+): CelestialBody {
+  const floor = pack.minRarity ?? pack.guaranteedMinRarity ?? 'N';
+  if (RARITY_ORDER.indexOf(targetRarity) < RARITY_ORDER.indexOf(floor))
+    throw new RangeError('Target below pack minimum');
+  const rng = createRng(rngSeed >>> 0, (rngSeed ^ 0x82c0433b) >>> 0, 0x5ca1e);
+  const candidates = REAL_CATALOG.filter(
+    (r) =>
+      r.targetRarity === targetRarity &&
+      (!pack.solarSystemOnly || r.isSolarSystem) &&
+      (pack.id !== 'market_local_group' || r.distanceLy <= 1e7) &&
+      allowed(SUBTYPE_MAP[r.subtype], pack),
+  );
+  const realBody = (entry: RealCatalogEntry) =>
+    generateBodyFromIdentity({
+      isReal: true,
+      realCatalogId: entry.catalogId,
+      seedHi: 0,
+      seedLo: entry.catalogId,
+      timeSliceIndex: 0,
+    });
+  if (candidates.length && rng() < Math.min(1, 0.055 * pack.realChanceBoost)) {
+    const real = realBody(pickOne(rng, candidates));
+    if (real.rarity !== targetRarity) throw new Error('Catalog calibration mismatch: ' + real.designation);
+    return real;
+  }
+  const pool = SUBTYPES.filter((d) => allowed(d, pack));
+  const matches = (b: CelestialBody) =>
+    b.rarity === targetRarity && (pack.id !== 'market_local_group' || b.physics.distanceLy <= 1e7);
+  const surveyWeights = new Map(pool.map((d) => [d, weightByPack(d, pack)]));
+  for (let attempt = 0; attempt < 64; attempt++) {
+    const d = pickWeighted(rng, pool, (def) => surveyWeights.get(def)!);
+    const body = generateBodyFromIdentity(proposal(rng, d, pack, targetRarity));
+    if (matches(body)) return body;
+  }
+  const fields = referenceFields[targetRarity].filter(([hi]) => allowed(strata[hi & 255], pack));
+  const start = fields.length ? randInt(rng, 0, fields.length - 1) : 0;
+  for (let k = 0; k < fields.length; k++) {
+    const [hi, lo, i] = fields[(k + start) % fields.length];
+    const neighbour = ((hi & 0xfff000ff) | (randInt(rng, 0, 4095) << 8)) >>> 0;
+    for (const word of [neighbour, hi]) {
+      const body = generateBodyFromIdentity({ isReal: false, seedHi: word, seedLo: lo, timeSliceIndex: i });
+      if (matches(body)) return body;
+    }
+  }
+  throw new RangeError('No ' + targetRarity + ' candidate found in ' + pack.id);
+}

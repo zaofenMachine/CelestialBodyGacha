@@ -1,0 +1,460 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: 'Inter', 'Noto Sans SC', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    --bg-deep: #060913;
+    --bg-panel: rgba(12, 18, 34, 0.72);
+    --border-hairline: rgba(148, 163, 184, 0.18);
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--bg-deep);
+    color: #f1f5f9;
+    margin: 0;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  .font-mono-sci {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ============================================================================
+   DEEP SPACE OBSERVATORY BACKGROUND (Millimeter Star-Chart Grid + Nebula)
+   ============================================================================ */
+.observatory-bg {
+  background-color: #060913;
+  background-image:
+    radial-gradient(ellipse 80% 55% at 50% 0%, rgba(56, 189, 248, 0.11), transparent 65%),
+    radial-gradient(ellipse 65% 45% at 85% 90%, rgba(168, 85, 247, 0.09), transparent 60%),
+    radial-gradient(ellipse 50% 40% at 15% 80%, rgba(251, 191, 36, 0.05), transparent 60%),
+    linear-gradient(rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+    linear-gradient(rgba(148, 163, 184, 0.02) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.02) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+  background-position: 0 0, 0 0, 0 0, -1px -1px, -1px -1px, -1px -1px, -1px -1px;
+}
+
+.glass-panel {
+  background: linear-gradient(180deg, rgba(16, 23, 42, 0.78) 0%, rgba(10, 15, 29, 0.86) 100%);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* Obsidian-Gold Floating Dock inspired by 100bcards */
+.dock-pill {
+  background: linear-gradient(180deg, rgba(22, 20, 42, 0.94) 0%, rgba(13, 12, 27, 0.96) 100%);
+  border: 1px solid rgba(230, 194, 122, 0.24);
+  box-shadow:
+    0 12px 36px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(255, 255, 255, 0.05) inset,
+    0 1px 0 rgba(230, 194, 122, 0.18) inset;
+  backdrop-filter: blur(18px);
+}
+
+.dock-item-active {
+  background: linear-gradient(180deg, rgba(81, 64, 108, 0.85) 0%, rgba(44, 35, 68, 0.95) 100%);
+  border: 1px solid rgba(230, 194, 122, 0.58);
+  box-shadow:
+    0 0 16px rgba(230, 194, 122, 0.22),
+    inset 0 1px 0 rgba(255, 240, 196, 0.3);
+}
+
+/* ============================================================================
+   3D FOIL BOOSTER PACK & PHYSICAL TEAR CHOREOGRAPHY
+   ============================================================================ */
+@keyframes packFloat {
+  0%, 100% {
+    transform: translateY(0px) rotateY(-4deg) rotateX(2deg);
+  }
+  50% {
+    transform: translateY(-9px) rotateY(4deg) rotateX(-2deg);
+  }
+}
+
+@keyframes miniPackSway {
+  0%, 100% {
+    transform: translateY(0px) rotate(-1.6deg);
+  }
+  50% {
+    transform: translateY(-4px) rotate(1.6deg);
+  }
+}
+
+@keyframes shadowPulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(0.88);
+    opacity: 0.36;
+  }
+}
+
+.pack-stage-perspective {
+  perspective: 1200px;
+}
+
+.pack-3d-shell {
+  transform-style: preserve-3d;
+  animation: packFloat 5.2s ease-in-out infinite;
+  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), filter 220ms ease;
+}
+
+.pack-3d-shell.pack-tearing {
+  animation: none;
+}
+
+.pack-3d-shell.pack-bursting {
+  animation: packBurstExit 420ms cubic-bezier(0.18, 0.86, 0.26, 1) forwards;
+}
+
+@keyframes packBurstExit {
+  0% {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+    filter: brightness(1.2);
+  }
+  40% {
+    transform: scale(1.09) translateY(-10px);
+    opacity: 1;
+    filter: brightness(2.1);
+  }
+  100% {
+    transform: scale(0.82) translateY(36px);
+    opacity: 0;
+    filter: brightness(3);
+  }
+}
+
+.mini-pack-sway {
+  animation: miniPackSway 4.4s ease-in-out infinite;
+  animation-delay: var(--ph, 0s);
+}
+
+.pack-crimp-top,
+.pack-crimp-bottom {
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.28) 0px,
+    rgba(255, 255, 255, 0.28) 2px,
+    rgba(0, 0, 0, 0.38) 2px,
+    rgba(0, 0, 0, 0.38) 5px
+  );
+}
+
+.pack-foil-sheen {
+  background: linear-gradient(
+    118deg,
+    transparent 12%,
+    rgba(255, 255, 255, 0.14) 36%,
+    rgba(255, 255, 255, 0.34) 47%,
+    rgba(255, 255, 255, 0.08) 58%,
+    transparent 78%
+  );
+  background-size: 220% 220%;
+  background-position: calc(50% + var(--shine-x, 0%) * 0.5) calc(50% + var(--shine-y, 0%) * 0.5);
+  mix-blend-mode: screen;
+}
+
+/* Volumetric light ribbons rising out of tear slit */
+@keyframes ribbonWave {
+  0%, 100% {
+    transform: scaleY(1) skewX(-3deg);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scaleY(1.12) skewX(3deg);
+    opacity: 0.96;
+  }
+}
+
+.tear-ribbon {
+  animation: ribbonWave 1.6s ease-in-out infinite;
+  transform-origin: bottom center;
+  filter: blur(7px);
+}
+
+/* ============================================================================
+   RARITY ANTICIPATION SPLASHES & REVEAL CHOREOGRAPHY
+   ============================================================================ */
+@keyframes splashFlash {
+  0% {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  85% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes godRaySpin {
+  0% {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  100% {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+@keyframes lensRingExpand {
+  0% {
+    transform: translate(-50%, -50%) scale(0.15);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.4);
+    opacity: 0;
+  }
+}
+
+.god-ray-spin {
+  animation: godRaySpin 18s linear infinite;
+}
+
+.lens-ring-expand {
+  animation: lensRingExpand 1.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* ============================================================================
+   PHYSICAL CARD 3D THICKNESS, HOLOGRAPHIC TILT & SWIPE STACK
+   ============================================================================ */
+.card-3d-stage {
+  perspective: 1400px;
+}
+
+.card-3d-body {
+  position: relative;
+  transform-style: preserve-3d;
+  transform:
+    translate3d(var(--swipe-x, 0px), var(--swipe-y, 0px), 0px)
+    rotateZ(var(--swipe-angle, 0deg))
+    rotateX(var(--rx, 0deg))
+    rotateY(var(--ry, 0deg));
+  transition: transform 220ms cubic-bezier(0.18, 0.78, 0.28, 1);
+  will-change: transform;
+}
+
+.card-3d-body.is-dragging,
+.card-3d-body.is-tilting {
+  transition: transform 45ms linear;
+}
+
+.card-3d-body.is-dismissing {
+  transition: transform 260ms cubic-bezier(0.2, 0.85, 0.2, 1), opacity 240ms ease;
+}
+
+/* Physical layered cardstock edges (--z: -1px..-3px) */
+.card-thickness-edge {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  transform: translateZ(var(--z, -2px));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(15, 23, 42, 0.92);
+}
+
+/* Holographic foil sheen across card surface */
+.card-holo-overlay {
+  pointer-events: none;
+  mix-blend-mode: color-dodge;
+  opacity: 0;
+  transition: opacity 220ms ease;
+  background:
+    radial-gradient(
+      circle at var(--mx, 50%) var(--my, 50%),
+      rgba(255, 255, 255, 0.32) 0%,
+      rgba(255, 255, 255, 0.08) 28%,
+      transparent 60%
+    ),
+    linear-gradient(
+      115deg,
+      transparent 18%,
+      rgba(56, 189, 248, 0.22) 34%,
+      rgba(244, 114, 182, 0.24) 48%,
+      rgba(251, 191, 36, 0.24) 62%,
+      transparent 78%
+    );
+  background-size: 100% 100%, 240% 240%;
+  background-position: 0 0, var(--mx, 50%) var(--my, 50%);
+}
+
+.card-3d-body:hover .card-holo-overlay,
+.card-3d-body.is-tilting .card-holo-overlay {
+  opacity: 0.72;
+}
+
+@keyframes urBorderSweep {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.rarity-frame-N {
+  background: linear-gradient(145deg, #475569 0%, #1e293b 50%, #64748b 100%);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.6), 0 0 26px rgba(148, 163, 184, 0.16);
+}
+
+.rarity-frame-R {
+  background: linear-gradient(145deg, #38bdf8 0%, #1d4ed8 48%, #7dd3fc 100%);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65), 0 0 36px rgba(56, 189, 248, 0.32);
+}
+
+.rarity-frame-SR {
+  background: linear-gradient(145deg, #d8b4fe 0%, #7e22ce 45%, #e879f9 100%);
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.7), 0 0 44px rgba(192, 132, 252, 0.42);
+}
+
+.rarity-frame-SSR {
+  background: linear-gradient(135deg, #fef08a 0%, #f59e0b 32%, #b45309 55%, #fde047 82%, #f59e0b 100%);
+  background-size: 200% 200%;
+  animation: urBorderSweep 6s ease infinite;
+  box-shadow: 0 22px 58px rgba(0, 0, 0, 0.75), 0 0 56px rgba(251, 191, 36, 0.48);
+}
+
+.rarity-frame-UR {
+  background: linear-gradient(
+    125deg,
+    #22d3ee 0%,
+    #a855f7 22%,
+    #f472b6 44%,
+    #fde047 66%,
+    #34d399 84%,
+    #38bdf8 100%
+  );
+  background-size: 280% 280%;
+  animation: urBorderSweep 4.2s linear infinite;
+  box-shadow:
+    0 24px 66px rgba(0, 0, 0, 0.8),
+    0 0 64px rgba(244, 114, 182, 0.45),
+    0 0 32px rgba(34, 211, 238, 0.38);
+}
+
+/* Starry Astronomical Card Back for Multi-Card Stack */
+.card-back-starry {
+  background:
+    radial-gradient(circle at 50% 44%, rgba(56, 189, 248, 0.25) 0%, rgba(88, 28, 135, 0.28) 38%, rgba(10, 14, 34, 0.98) 78%),
+    radial-gradient(1.5px 1.5px at 20% 25%, rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(1px 1px at 78% 18%, rgba(255, 255, 255, 0.75), transparent),
+    radial-gradient(1.5px 1.5px at 66% 74%, rgba(251, 191, 36, 0.85), transparent),
+    radial-gradient(1px 1px at 28% 82%, rgba(125, 211, 252, 0.8), transparent),
+    linear-gradient(160deg, #0d1330 0%, #161036 52%, #080c1e 100%);
+  border: 1.5px solid rgba(230, 194, 122, 0.45);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.65), inset 0 0 36px rgba(56, 189, 248, 0.16);
+}
+
+/* Chest-to-tray bounce & floating reward toast */
+@keyframes trayPop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.14); }
+  100% { transform: scale(1); }
+}
+
+.tray-landed {
+  animation: trayPop 420ms cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+
+@keyframes floatToastUp {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.94);
+  }
+  16% {
+    opacity: 1;
+    transform: translate(-50%, 0px) scale(1);
+  }
+  82% {
+    opacity: 1;
+    transform: translate(-50%, -18px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -32px) scale(0.96);
+  }
+}
+
+.toast-float {
+  animation: floatToastUp 2.3s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+@keyframes cardEnterPop {
+  0% {
+    opacity: 0;
+    transform: translateY(28px) scale(0.9);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.card-enter-pop {
+  animation: cardEnterPop 360ms cubic-bezier(0.18, 0.88, 0.28, 1) both;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.4);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.48);
+}
+
+/* Respect touch devices & reduced motion */
+@media (pointer: coarse) {
+  .card-3d-body:hover .card-holo-overlay {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pack-3d-shell,
+  .mini-pack-sway,
+  .tear-ribbon,
+  .god-ray-spin,
+  .rarity-frame-SSR,
+  .rarity-frame-UR {
+    animation: none !important;
+  }
+}
