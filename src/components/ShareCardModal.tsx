@@ -9,12 +9,13 @@ import {
   formatTemp,
   pickText,
 } from '../i18n';
-import { renderThumbnailSync } from '../render/shaderRenderer';
+import { requestThumbnail } from '../render/thumbnails';
 import { useGameStore } from '../store/gameStore';
 
 export const ShareCardModal: React.FC = () => {
   const { language: lang, shareTarget, closeShareModal } = useGameStore();
   const [copied, setCopied] = useState(false);
+  const [ready, setReady] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const shareCode = useMemo(() => {
@@ -85,9 +86,10 @@ export const ShareCardModal: React.FC = () => {
     ctx.textAlign = 'left';
 
     // Bake celestial artwork
-    const thumbUrl = renderThumbnailSync(shareTarget.visual, 420);
-    const img = new Image();
-    img.onload = () => {
+    let active = true;
+    setReady(false);
+    void requestThumbnail(shareTarget.uid, shareTarget.visual, 420, true).then(img => {
+      if (!active) return;
       ctx.save();
       ctx.beginPath();
       ctx.roundRect(52, 102, W - 104, 380, 20);
@@ -99,8 +101,8 @@ export const ShareCardModal: React.FC = () => {
       ctx.beginPath();
       ctx.roundRect(52, 102, W - 104, 380, 20);
       ctx.stroke();
-    };
-    img.src = thumbUrl;
+      setReady(true);
+    }).catch(() => {});
 
     // Name & Subtype
     ctx.fillStyle = '#ffffff';
@@ -186,6 +188,7 @@ export const ShareCardModal: React.FC = () => {
       206,
       874,
     );
+    return () => { active = false; };
   }, [shareTarget, shareCode, lang]);
 
   if (!shareTarget) return null;
@@ -261,6 +264,7 @@ export const ShareCardModal: React.FC = () => {
             </button>
             <button
               type="button"
+              disabled={!ready}
               onClick={handleDownloadPng}
               className="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white border border-white/15 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
             >

@@ -15,7 +15,8 @@ import { RARITY_ORDER } from '../types/celestial';
 import { PACK_CATALOG, getXpRequiredForLevel } from '../core/gacha';
 import { SUBTYPE_MAP } from '../data/taxonomy';
 import { LIFE_COMPLEXITY_LABELS } from '../data/biosphere';
-import { generateBodyFromIdentity } from '../core/generator';
+import { GRID_THUMB_SIZE, requestThumbnail } from '../render/thumbnails';
+import { PackCover } from './PackCover';
 import { RARITY_COLORS, UI_STRINGS, pickText } from '../i18n';
 import { useGameStore, type PullOutcomeItem } from '../store/gameStore';
 import { CelestialThumb } from './CelestialThumb';
@@ -33,42 +34,6 @@ const PERMANENT_PACK_IDS: PackId[] = [
 ];
 
 type StagePhase = 'idle' | 'tearing' | 'splash' | 'stack' | 'grid';
-
-// Deterministic emblem preview visual for each pack wrapper
-const packPreviewVisualCache = new Map<PackId, ReturnType<typeof generateBodyFromIdentity>['visual']>();
-function getPackPreviewVisual(packId: PackId) {
-  const hit = packPreviewVisualCache.get(packId);
-  if (hit) return hit;
-  const pack = PACK_CATALOG[packId];
-  const sub = SUBTYPE_MAP[pack.previewSubtype];
-  // Build deterministic visual preview matching pack theme
-  const seedMap: Record<PackId, { isReal: boolean; realId?: number; hi: number; lo: number }> = {
-    deep_basic: { isReal: true, realId: 1, hi: 0, lo: 1 }, // Earth (real Blue Marble!)
-    solar_nostalgia: { isReal: true, realId: 14, hi: 0, lo: 14 }, // Saturn (real Cassini map + rings!)
-    deep_rare: { isReal: true, realId: 2, hi: 0, lo: 2 }, // Sun
-    goldilocks_habitable: { isReal: true, realId: 9, hi: 0, lo: 9 }, // Kepler-452b
-    compact_abyss: { isReal: true, realId: 8, hi: 0, lo: 8 }, // Crab Pulsar
-    legendary_gravwave: { isReal: true, realId: 3, hi: 0, lo: 3 }, // TON 618 Black Hole
-    market_orion: { isReal: true, realId: 19, hi: 0, lo: 19 }, // Betelgeuse
-    market_exoplanet: { isReal: true, realId: 23, hi: 0, lo: 23 }, // HD 189733b
-    market_remnant: { isReal: true, realId: 22, hi: 0, lo: 22 }, // SGR 1806-20
-    market_local_group: { isReal: true, realId: 4, hi: 0, lo: 4 }, // Sgr A*
-    market_comet_swarm: { isReal: true, realId: 39, hi: 0, lo: 39 }, // Halley's Comet
-    market_ancient_giants: { isReal: true, realId: 7, hi: 0, lo: 7 }, // UY Scuti
-  };
-  const cfg = seedMap[packId];
-  const body = generateBodyFromIdentity({
-    isReal: cfg.isReal,
-    realCatalogId: cfg.realId,
-    seedHi: cfg.hi,
-    seedLo: cfg.lo,
-    timeSliceIndex: 4,
-  });
-  // Ensure preview respects subtype if needed
-  const vis = { ...body.visual, shaderType: body.visual.shaderType ?? sub.category };
-  packPreviewVisualCache.set(packId, vis);
-  return vis;
-}
 
 export const PackOpener: React.FC = () => {
   const {
@@ -119,7 +84,6 @@ export const PackOpener: React.FC = () => {
 
   const activePack = PACK_CATALOG[selectedPackId];
   const activeCardCount = activeTrayItem ? activeTrayItem.cardCount : activePack.cardCount;
-  const packPreviewVisual = useMemo(() => getPackPreviewVisual(selectedPackId), [selectedPackId]);
 
   const xpRequired = getXpRequiredForLevel(level);
   const favSet = useMemo(() => new Set(cards.filter((c) => c.favorite).map((c) => c.uid)), [cards]);
@@ -136,6 +100,10 @@ export const PackOpener: React.FC = () => {
     const count = countOverride ?? activeCardCount;
     const pulled = performPull(selectedPackId, count, activeTrayItem?.instanceId ?? null);
     if (pulled.length === 0) return;
+    const visibleResults = pulled.length >= 10 ? pulled : pulled.slice(0, 1);
+    for (const { body } of visibleResults) {
+      void requestThumbnail(body.uid, body.visual, GRID_THUMB_SIZE).catch(() => {});
+    }
 
     const highest = pulled.reduce<Rarity>(
       (best, item) =>
@@ -171,7 +139,7 @@ export const PackOpener: React.FC = () => {
 
   // Smooth automated foil tear animation (on single click or Spacebar)
   const triggerAutoTear = (countOverride?: number) => {
-    if (phase !== 'idle') return;
+    if (phase !== 'idle' && phase !== 'grid') return;
     const count = countOverride ?? activeCardCount;
     setPendingCount(count);
     setPhase('tearing');
@@ -554,9 +522,8 @@ export const PackOpener: React.FC = () => {
 
                 {/* Procedural Celestial Sphere Preview Emblem */}
                 <div className="relative z-10 w-32 h-32 sm:w-36 sm:h-36 rounded-full p-1 bg-gradient-to-br from-white/35 via-white/10 to-transparent shadow-[0_0_40px_rgba(255,255,255,0.22)]">
-                  <CelestialThumb
-                    cacheKey={`pack-emblem-${selectedPackId}`}
-                    visual={packPreviewVisual}
+                  <PackCover
+                    packId={selectedPackId}
                     size={220}
                     className="w-full h-full rounded-full"
                     alt={pickText(activePack.name, lang)}
@@ -1000,7 +967,7 @@ export const PackOpener: React.FC = () => {
                       <CelestialThumb
                         cacheKey={item.body.uid}
                         visual={item.body.visual}
-                        size={190}
+                        size={GRID_THUMB_SIZE}
                         className="w-full h-full group-hover:scale-105 transition-transform duration-300"
                         alt={pickText(item.body.name, lang)}
                       />
@@ -1076,10 +1043,7 @@ export const PackOpener: React.FC = () => {
             <div className="flex justify-center gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => {
-                  setPhase('idle');
-                  window.setTimeout(() => triggerAutoTear(10), 20);
-                }}
+                onClick={() => triggerAutoTear(10)}
                 className="px-6 py-2.5 rounded-full text-sm font-bold bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 hover:brightness-110 shadow-[0_8px_24px_rgba(251,191,36,0.3)] cursor-pointer flex items-center gap-2"
               >
                 <Layers className="w-4 h-4" />

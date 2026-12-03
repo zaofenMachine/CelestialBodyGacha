@@ -1,0 +1,109 @@
+import { renderCelestial2D } from './canvasFallback';
+import type { CelestialRenderer } from './shaderRenderer';
+import type { FrameReply, FrameRequest, RenderFrame } from './renderFrame';
+
+export interface RenderedImage {
+  image: ImageBitmap | HTMLCanvasElement;
+  complete: boolean;
+}
+
+let worker: Worker | undefined;
+let workerUnavailable = false;
+let serial = 0;
+const requests = new Map<number, { resolve: (image: RenderedImage) => void; reject: (reason: Error) => void }>();
+
+function stopWorker(reason: Error) {
+  workerUnavailable = true;
+  worker?.terminate();
+  worker = undefined;
+  for (const request of requests.values()) request.reject(reason);
+  requests.clear();
+}
+
+const assetBase = () => new URL(import.meta.env.BASE_URL, document.baseURI).href;
+
+async function renderInWorker(frame: RenderFrame, signal?: AbortSignal): Promise<RenderedImage> {
+  if (!worker) {
+    worker = new Worker(new URL('./celestial.worker.ts', import.meta.url), { type: 'module' });
+    worker.onerror = event => { event.preventDefault(); stopWorker(new Error(event.message)); };
+    worker.onmessageerror = () => stopWorker(new Error('Invalid render worker response'));
+    worker.onmessage = ({ data }: MessageEvent<FrameReply>) => {
+      if ('error' in data) {
+        stopWorker(new Error(data.error));
+        return;
+      }
+      const request = requests.get(data.id);
+      requests.delete(data.id);
+      if (request) request.resolve({ image: data.bitmap, complete: data.complete });
+      else data.bitmap.close();
+    };
+  }
+  const id = ++serial;
+  const message: FrameRequest = { id, frame, assetBase: assetBase() };
+  const transport = worker;
+  const cancel = () => {
+    const request = requests.get(id);
+    if (!request) return;
+    requests.delete(id);
+    transport.postMessage({ cancel: id });
+    request.reject(new DOMException('Viewport paused', 'AbortError'));
+  };
+  try {
+    return await new Promise<RenderedImage>((resolve, reject) => {
+      requests.set(id, { resolve, reject });
+      signal?.addEventListener('abort', cancel, { once: true });
+      transport.postMessage(message);
+    });
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+  }
+}
+
+let localRenderer: Promise<CelestialRenderer | null> | undefined;
+let localCanvas: HTMLCanvasElement | undefined;
+
+function getLocalRenderer() {
+  if (!localRenderer) {
+    if (!localCanvas) {
+      localCanvas = document.createElement('canvas');
+      localCanvas.addEventListener('webglcontextlost', event => event.preventDefault());
+      localCanvas.addEventListener('webglcontextrestored', () => { localRenderer = undefined; });
+    }
+    const canvas = localCanvas;
+    localRenderer = import('./shaderRenderer').then(({ CelestialRenderer }) =>
+      new CelestialRenderer(canvas, assetBase())).catch(() => null);
+  }
+  return localRenderer;
+}
+
+export async function renderFrame(frame: RenderFrame, signal?: AbortSignal): Promise<RenderedImage> {
+  if (signal?.aborted) throw new DOMException('Viewport paused', 'AbortError');
+  if (!workerUnavailable && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' &&
+      typeof OffscreenCanvas.prototype.transferToImageBitmap === 'function') {
+    try { return await renderInWorker(frame, signal); }
+    catch (error) {
+      if (signal?.aborted) throw error;
+      if (!workerUnavailable) stopWorker(new Error(String(error)));
+    }
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.min(1024, Math.max(32, Math.round(frame.width)));
+  canvas.height = Math.min(1024, Math.max(32, Math.round(frame.height)));
+  const ctx = canvas.getContext('2d')!;
+  const renderer = await getLocalRenderer();
+  if (renderer) {
+    try {
+      const state = await renderer.prepare(frame);
+      if (signal?.aborted) throw new DOMException('Viewport paused', 'AbortError');
+      renderer.draw(frame, state);
+      ctx.drawImage(renderer.canvas, 0, 0);
+      return { image: canvas, complete: state.complete };
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      // A lost or unsupported GL context can still display the procedural 2D view.
+    }
+  }
+  renderCelestial2D(ctx, canvas.width, canvas.height, frame.visual, frame.time);
+  return { image: canvas, complete: false };
+}

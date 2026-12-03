@@ -1,12 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { VisualParams } from '../types/celestial';
-import { LiveCelestialViewport } from '../render/shaderRenderer';
+import { GRID_THUMB_SIZE, requestThumbnail } from '../render/thumbnails';
+import { renderFrame } from '../render/renderClient';
 
 interface LiveCelestialCanvasProps {
   visual: VisualParams;
   className?: string;
   interactive?: boolean;
   initialZoom?: number;
+  paused?: boolean;
+  previewIdentity?: string;
 }
 
 export const LiveCelestialCanvas: React.FC<LiveCelestialCanvasProps> = ({
@@ -14,9 +17,13 @@ export const LiveCelestialCanvas: React.FC<LiveCelestialCanvasProps> = ({
   className = '',
   interactive = true,
   initialZoom = 1,
+  paused = false,
+  previewIdentity,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const viewportRef = useRef<LiveCelestialViewport | null>(null);
+  const visualRef = useRef(visual);
+  const startTs = useRef(performance.now());
+  useEffect(() => { visualRef.current = visual; }, [visual]);
   const orbitRef = useRef({
     yaw: 0.28,
     pitch: 0.26,
@@ -31,49 +38,67 @@ export const LiveCelestialCanvas: React.FC<LiveCelestialCanvasProps> = ({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const vp = new LiveCelestialViewport(canvas);
-    vp.setVisual(visual);
-    vp.setOrbit(orbitRef.current.yaw, orbitRef.current.pitch);
-    vp.setZoom(orbitRef.current.zoom);
-    viewportRef.current = vp;
-
-    let resizeRaf = 0;
-    const ro = new ResizeObserver(() => {
-      if (resizeRaf) cancelAnimationFrame(resizeRaf);
-      resizeRaf = requestAnimationFrame(() => {
-        vp.resize();
-      });
-    });
-    ro.observe(canvas);
-
-    // Smooth camera inertia after releasing pointer drag
-    let inertiaRaf = 0;
-    const stepInertia = () => {
+    if (!canvas || paused) return;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) return;
+    let active = true;
+    let hasLiveFrame = false;
+    const controller = new AbortController();
+    let raf = 0;
+    let width = 0;
+    let height = 0;
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+      width = Math.max(120, Math.round(rect.width * dpr));
+      height = Math.max(120, Math.round(rect.height * dpr));
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(canvas);
+    const initialVisual = visualRef.current;
+    if (previewIdentity) {
+      void requestThumbnail(previewIdentity, initialVisual, GRID_THUMB_SIZE, false, controller.signal).then(image => {
+        if (!active || hasLiveFrame || initialVisual !== visualRef.current) return;
+        const side = Math.min(width, height);
+        ctx.fillStyle = '#03060f';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(image, (width - side) / 2, (height - side) / 2, side, side);
+      }).catch(() => {});
+    }
+    const tick = async (now: number) => {
       const o = orbitRef.current;
       if (!o.dragging && (Math.abs(o.velYaw) > 0.0002 || Math.abs(o.velPitch) > 0.0002)) {
         o.yaw += o.velYaw;
         o.pitch = Math.max(-1.53, Math.min(1.53, o.pitch + o.velPitch));
         o.velYaw *= 0.91;
         o.velPitch *= 0.91;
-        viewportRef.current?.setOrbit(o.yaw, o.pitch);
       }
-      inertiaRaf = requestAnimationFrame(stepInertia);
+      const v = visualRef.current;
+      try {
+        const { image } = await renderFrame({ visual: v, width, height, time: (now - startTs.current) / 1000,
+          yaw: o.yaw, pitch: o.pitch, zoom: o.zoom, quality: 'live' }, controller.signal);
+        if (active && v === visualRef.current) {
+          ctx.drawImage(image, 0, 0, width, height);
+          hasLiveFrame = true;
+        }
+        if ('close' in image) image.close();
+      } catch (error) {
+        if (!controller.signal.aborted) throw error;
+      } finally {
+        if (active) raf = requestAnimationFrame(tick);
+      }
     };
-    inertiaRaf = requestAnimationFrame(stepInertia);
-
+    raf = requestAnimationFrame(tick);
     return () => {
-      if (resizeRaf) cancelAnimationFrame(resizeRaf);
-      if (inertiaRaf) cancelAnimationFrame(inertiaRaf);
-      ro.disconnect();
-      vp.destroy();
-      viewportRef.current = null;
+      active = false;
+      controller.abort();
+      cancelAnimationFrame(raf);
+      observer.disconnect();
     };
-  }, []);
-
-  useEffect(() => {
-    viewportRef.current?.setVisual(visual);
-  }, [visual]);
+  }, [paused, previewIdentity]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!interactive) return;
@@ -101,7 +126,6 @@ export const LiveCelestialCanvas: React.FC<LiveCelestialCanvasProps> = ({
     orbitRef.current.pitch = Math.max(-1.53, Math.min(1.53, orbitRef.current.pitch + dPitch));
     orbitRef.current.velYaw = dYaw * 0.45;
     orbitRef.current.velPitch = dPitch * 0.45;
-    viewportRef.current?.setOrbit(orbitRef.current.yaw, orbitRef.current.pitch);
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -122,8 +146,6 @@ export const LiveCelestialCanvas: React.FC<LiveCelestialCanvasProps> = ({
     orbitRef.current.velYaw = 0;
     orbitRef.current.velPitch = 0;
     orbitRef.current.zoom = initialZoom;
-    viewportRef.current?.setOrbit(0.28, 0.26);
-    viewportRef.current?.setZoom(initialZoom);
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
@@ -131,7 +153,6 @@ export const LiveCelestialCanvas: React.FC<LiveCelestialCanvasProps> = ({
     e.stopPropagation();
     const delta = e.deltaY > 0 ? -0.08 : 0.08;
     orbitRef.current.zoom = Math.max(0.7, Math.min(1.75, orbitRef.current.zoom + delta));
-    viewportRef.current?.setZoom(orbitRef.current.zoom);
   };
 
   return (

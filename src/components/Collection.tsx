@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Dna,
   Download,
@@ -10,13 +10,14 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import type { CelestialCategory, Rarity } from '../types/celestial';
+import type { CelestialCategory, CompactCardRecord, Language, Rarity } from '../types/celestial';
 import { RARITY_ORDER } from '../types/celestial';
 import { CATEGORY_LABELS, RARITY_COLORS, UI_STRINGS, pickText } from '../i18n';
 import { SUBTYPE_MAP } from '../data/taxonomy';
 import { LIFE_COMPLEXITY_LABELS, SOLVENT_LABELS } from '../data/biosphere';
 import { REAL_CATALOG } from '../data/realCatalog';
 import { useGameStore } from '../store/gameStore';
+import { GRID_THUMB_SIZE } from '../render/thumbnails';
 import { CelestialThumb } from './CelestialThumb';
 import { audioSynth } from '../render/audioSynth';
 
@@ -34,7 +35,6 @@ export const Collection: React.FC = () => {
     language: lang,
     cards,
     reconstructBody,
-    openCardByCompact,
     importShareCode,
     exportSaveJson,
     importSaveJson,
@@ -406,95 +406,123 @@ export const Collection: React.FC = () => {
         </div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-          {filtered.slice(0, 120).map((rec) => {
-            const body = reconstructBody(rec);
-            const rColor = RARITY_COLORS[body.rarity].hex;
-            return (
-              <button
-                key={rec.uid}
-                type="button"
-                onClick={() => {
-                  audioSynth.playHoverTick();
-                  openCardByCompact(rec);
-                }}
-                className={`group rounded-2xl p-[2px] text-left transition-transform hover:-translate-y-1 cursor-pointer rarity-frame-${body.rarity}`}
-              >
-                <div className="rounded-[14px] bg-[#0a0f1e] overflow-hidden h-full flex flex-col">
-                  <div className="relative aspect-square w-full overflow-hidden">
-                    <CelestialThumb
-                      cacheKey={body.uid}
-                      visual={body.visual}
-                      size={180}
-                      className="w-full h-full group-hover:scale-105 transition-transform duration-300"
-                      alt={pickText(body.name, lang)}
-                    />
-                    <span
-                      className="absolute top-1.5 left-1.5 font-mono-sci text-[10px] font-bold px-1.5 py-0.5 rounded bg-black/70 border"
-                      style={{ color: rColor, borderColor: `${rColor}55` }}
-                    >
-                      {body.rarity}
-                    </span>
-                    <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
-                      {body.visual.dysonSwarmIntensity > 0.05 && (
-                        <span className="font-mono-sci text-[9px] font-bold px-1.5 py-0.5 rounded bg-cyan-400/90 text-slate-950">
-                          ☀
-                        </span>
-                      )}
-                      {body.biosphere.hasLife && (
-                        <span
-                          className="font-mono-sci text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/75 border flex items-center gap-0.5"
-                          style={{
-                            color: LIFE_COMPLEXITY_LABELS[body.biosphere.complexity].color,
-                            borderColor: `${LIFE_COMPLEXITY_LABELS[body.biosphere.complexity].color}77`,
-                          }}
-                        >
-                          <Dna className="w-2.5 h-2.5" />
-                          L{body.biosphere.complexityLevel}
-                        </span>
-                      )}
-                      {body.isReal && (
-                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-400/90 text-slate-950">
-                          ★
-                        </span>
-                      )}
-                      {rec.favorite && (
-                        <span className="text-[10px] text-rose-400 bg-black/65 rounded-full p-1">
-                          <Heart className="w-2.5 h-2.5" fill="currentColor" />
-                        </span>
-                      )}
-                    </div>
-                    {body.visual.supercriticalSheen > 0.05 ? (
-                      <span className="absolute bottom-1.5 left-1.5 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-fuchsia-500/35 text-fuchsia-100 border border-cyan-300/45 backdrop-blur-sm">
-                        ◈ {lang === 'zh' ? '超临界海' : 'Supercritical'}
-                      </span>
-                    ) : body.oceanDetail.hasOcean &&
-                      !body.oceanDetail.isSubsurface &&
-                      body.oceanDetail.composition[0] &&
-                      body.oceanDetail.composition[0].formula !== 'H₂O' ? (
-                      <span className="absolute bottom-1.5 left-1.5 font-mono-sci text-[9px] font-semibold px-1.5 py-0.5 rounded bg-black/70 text-teal-200 border border-teal-400/40 backdrop-blur-sm">
-                        {body.oceanDetail.composition[0].formula} {lang === 'zh' ? '海' : 'Sea'}
-                      </span>
-                    ) : null}
-                  </div>
-                  <div className="p-2.5 flex-1 flex flex-col justify-between">
-                    <div className="text-xs font-bold text-white truncate">
-                      {pickText(body.name, lang)}
-                    </div>
-                    <div className="flex items-center justify-between mt-1">
-                      <span className="text-[10px] text-slate-400 truncate max-w-[68%]">
-                        {pickText(SUBTYPE_MAP[body.subtype].name, lang)}
-                      </span>
-                      <span className="font-mono-sci text-xs font-bold" style={{ color: rColor }}>
-                        {Math.round(body.score)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </button>
-            );
-          })}
+          {filtered.slice(0, 120).map(rec => (
+            <CollectionTile key={rec.uid} rec={rec} lang={lang} />
+          ))}
         </div>
       )}
     </div>
   );
 };
+
+// Share one observer across the binder. Cards entering the margin get their body and artwork together.
+let tileObserver: IntersectionObserver | undefined;
+const updateVisibility = new WeakMap<Element, (near: boolean) => void>();
+
+function CollectionTile({ rec, lang }: { rec: CompactCardRecord; lang: Language }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const [near, setNear] = useState(typeof IntersectionObserver === 'undefined');
+  const reconstructBody = useGameStore(s => s.reconstructBody);
+  const openCardByCompact = useGameStore(s => s.openCardByCompact);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    tileObserver ??= new IntersectionObserver(entries => {
+      for (const entry of entries) updateVisibility.get(entry.target)?.(entry.isIntersecting);
+    }, { rootMargin: '240px 0px' });
+    updateVisibility.set(el, setNear);
+    tileObserver.observe(el);
+    return () => { tileObserver?.unobserve(el); updateVisibility.delete(el); };
+  }, []);
+  const body = near ? reconstructBody(rec) : undefined;
+  const rColor = RARITY_COLORS[rec.rarity].hex;
+  return (
+    <button
+      ref={ref}
+      aria-label={body ? pickText(body.name, lang) : rec.customName || pickText(SUBTYPE_MAP[rec.subtype].name, lang)}
+      onFocus={() => setNear(true)}
+      type="button"
+      onClick={() => {
+        audioSynth.playHoverTick();
+        openCardByCompact(rec);
+      }}
+      className={`group rounded-2xl p-[2px] text-left transition-transform hover:-translate-y-1 cursor-pointer rarity-frame-${rec.rarity}`}
+    >
+      {body ? <div className="rounded-[14px] bg-[#0a0f1e] overflow-hidden h-full flex flex-col">
+        <div className="relative aspect-square w-full overflow-hidden">
+          <CelestialThumb
+            cacheKey={body.uid}
+            visual={body.visual}
+            size={GRID_THUMB_SIZE}
+            className="w-full h-full group-hover:scale-105 transition-transform duration-300"
+            alt={pickText(body.name, lang)}
+          />
+          <span
+            className="absolute top-1.5 left-1.5 font-mono-sci text-[10px] font-bold px-1.5 py-0.5 rounded bg-black/70 border"
+            style={{ color: rColor, borderColor: `${rColor}55` }}
+          >
+            {body.rarity}
+          </span>
+          <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
+            {body.visual.dysonSwarmIntensity > 0.05 && (
+              <span className="font-mono-sci text-[9px] font-bold px-1.5 py-0.5 rounded bg-cyan-400/90 text-slate-950">
+                ☀
+              </span>
+            )}
+            {body.biosphere.hasLife && (
+              <span
+                className="font-mono-sci text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/75 border flex items-center gap-0.5"
+                style={{
+                  color: LIFE_COMPLEXITY_LABELS[body.biosphere.complexity].color,
+                  borderColor: `${LIFE_COMPLEXITY_LABELS[body.biosphere.complexity].color}77`,
+                }}
+              >
+                <Dna className="w-2.5 h-2.5" />
+                L{body.biosphere.complexityLevel}
+              </span>
+            )}
+            {body.isReal && (
+              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-400/90 text-slate-950">
+                ★
+              </span>
+            )}
+            {rec.favorite && (
+              <span className="text-[10px] text-rose-400 bg-black/65 rounded-full p-1">
+                <Heart className="w-2.5 h-2.5" fill="currentColor" />
+              </span>
+            )}
+          </div>
+          {body.visual.supercriticalSheen > 0.05 ? (
+            <span className="absolute bottom-1.5 left-1.5 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-fuchsia-500/35 text-fuchsia-100 border border-cyan-300/45 backdrop-blur-sm">
+              ◈ {lang === 'zh' ? '超临界海' : 'Supercritical'}
+            </span>
+          ) : body.oceanDetail.hasOcean &&
+            !body.oceanDetail.isSubsurface &&
+            body.oceanDetail.composition[0] &&
+            body.oceanDetail.composition[0].formula !== 'H₂O' ? (
+            <span className="absolute bottom-1.5 left-1.5 font-mono-sci text-[9px] font-semibold px-1.5 py-0.5 rounded bg-black/70 text-teal-200 border border-teal-400/40 backdrop-blur-sm">
+              {body.oceanDetail.composition[0].formula} {lang === 'zh' ? '海' : 'Sea'}
+            </span>
+          ) : null}
+        </div>
+        <div className="p-2.5 flex-1 flex flex-col justify-between">
+          <div className="text-xs font-bold text-white truncate">
+            {pickText(body.name, lang)}
+          </div>
+          <div className="flex items-center justify-between mt-1">
+            <span className="text-[10px] text-slate-400 truncate max-w-[68%]">
+              {pickText(SUBTYPE_MAP[body.subtype].name, lang)}
+            </span>
+            <span className="font-mono-sci text-xs font-bold" style={{ color: rColor }}>
+              {Math.round(body.score)}
+            </span>
+          </div>
+        </div>
+      </div> : (
+        <div className="rounded-[14px] overflow-hidden bg-[#0a0f1e]" aria-hidden="true">
+          <div className="aspect-square" /><div className="h-14" />
+        </div>
+      )}
+    </button>
+  );
+}

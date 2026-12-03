@@ -1,3 +1,4 @@
+import { useGameStore } from '../store/gameStore';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   Clock,
@@ -92,6 +93,8 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
   onInspectFull,
   useLiveWebGL = true,
 }) => {
+  const paused = useGameStore(s => Boolean(s.shareTarget || s.levelUpModal || s.showOddsModal || s.showNamingModal ||
+    (mode === 'stack' && s.selectedCard)));
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [tilting, setTilting] = useState(false);
   const [selectedDim, setSelectedDim] = useState<DimensionKey | null>(null);
@@ -107,6 +110,7 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
     return previewBodyAtEvolutionProgress(body, evoProgress);
   }, [body, evoProgress, isEvolutionModified]);
 
+  const visualIdentity = isEvolutionModified ? body.uid + ':evolution:' + evoProgress : body.uid;
   const activeVisual = evoPreview ? evoPreview.visual : body.visual;
   const activePhysics = evoPreview ? evoPreview.physics : body.physics;
   const activeSurvival = evoPreview ? evoPreview.survival : body.survival;
@@ -189,10 +193,10 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
             } bg-[#03050c] shrink-0 overflow-hidden border-b border-white/10`}
           >
             {useLiveWebGL ? (
-              <LiveCelestialCanvas visual={activeVisual} interactive={isModal} />
+              <LiveCelestialCanvas visual={activeVisual} previewIdentity={isEvolutionModified ? undefined : body.uid} interactive={isModal} paused={paused} />
             ) : (
               <CelestialThumb
-                cacheKey={body.uid}
+                cacheKey={visualIdentity}
                 visual={activeVisual}
                 size={320}
                 className="w-full h-full"

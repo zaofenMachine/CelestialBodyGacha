@@ -1,22 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Clock, Sparkles, Store } from 'lucide-react';
 import { getCurrentMarketSlot } from '../core/gacha';
-import { generateBodyFromIdentity } from '../core/generator';
 import { UI_STRINGS, pickText } from '../i18n';
 import { useGameStore } from '../store/gameStore';
-import { CelestialThumb } from './CelestialThumb';
+import { PackCover } from './PackCover';
 import { emitFxBurst } from './StarfieldCanvas';
 import { audioSynth } from '../render/audioSynth';
 import type { PackId } from '../types/celestial';
-
-const MARKET_PREVIEW_REAL: Partial<Record<PackId, number>> = {
-  market_orion: 19,
-  market_exoplanet: 23,
-  market_remnant: 22,
-  market_local_group: 4,
-  market_comet_swarm: 39,
-  market_ancient_giants: 7,
-};
 
 function formatCountdown(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
@@ -84,14 +74,6 @@ export const MarketView: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {slot.packs.map((pack, idx) => {
           const isClaimed = claimedIds.includes(pack.id);
-          const realId = MARKET_PREVIEW_REAL[pack.id] ?? 1;
-          const preview = generateBodyFromIdentity({
-            isReal: true,
-            realCatalogId: realId,
-            seedHi: 0,
-            seedLo: realId,
-            timeSliceIndex: 4,
-          });
 
           return (
             <div
@@ -108,9 +90,8 @@ export const MarketView: React.FC = () => {
                   className="mini-pack-sway relative w-20 h-28 rounded-xl shrink-0 border border-white/25 shadow-[0_12px_28px_rgba(0,0,0,0.6)] flex flex-col items-center justify-center p-2 overflow-hidden"
                 >
                   <div className="pack-crimp-top absolute top-0 left-0 right-0 h-2.5 opacity-80" />
-                  <CelestialThumb
-                    cacheKey={`mkt-emblem-${pack.id}`}
-                    visual={preview.visual}
+                  <PackCover
+                    packId={pack.id}
                     size={120}
                     className="w-12 h-12 rounded-full border border-white/30"
                   />
