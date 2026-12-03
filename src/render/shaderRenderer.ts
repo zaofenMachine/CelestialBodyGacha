@@ -911,8 +911,8 @@ vec3 renderTerrestrial(vec3 ro, vec3 rd, vec3 bg, vec3 lightDir) {
         surfCol = mix(surfCol, vec3(0.88, 0.93, 0.97), capMask * (1.0 - waterMask * 0.4));
       }
 
-      if (uLavaLevel > 0.08) {
-        float cracks = smoothstep(1.0 - uLavaLevel * 0.58, 0.96, ridge);
+      if (uLavaLevel > 0.08 && uOceanLevel < 0.15) {
+        float cracks = smoothstep(1.0 - uLavaLevel * 0.58, 0.96, ridge) * (1.0 - waterMask);
         vec3 magma = mix(vec3(1.0, 0.18, 0.02), vec3(1.0, 0.84, 0.28), smoothstep(0.80, 0.98, ridge));
         emissive += magma * cracks * (0.95 + uLavaLevel * 1.15);
         if (uBiosphereCoverage > 0.15 && uBiomeStyle == 4) {
@@ -934,19 +934,21 @@ vec3 renderTerrestrial(vec3 ro, vec3 rd, vec3 bg, vec3 lightDir) {
       float spec = pow(max(0.0, dot(surfN, halfVec)), specPow) * (1.0 - roughness) * dayMask * rShadow * cloudShadow;
 
       if (uNightGlowMode == 2 && uNightGlowIntensity > 0.05) {
-        float coastBias = uOceanLevel > 0.05 ? exp(-abs(hC - seaThresh) * 14.0) : 0.65;
-        float latHabit = 1.0 - smoothstep(0.55, 0.86, lat);
-        float macroUrban = smoothstep(0.44, 0.74, fbmRot(sn * 9.5 + uSeed * 4.1, 3));
-        float cityDots = pow(noise3(sn * 68.0 + uSeed * 13.0), 4.2);
-        float highwayWeb = pow(1.0 - abs(noise3(sn * 28.0 + uSeed * 7.0) * 2.0 - 1.0), 8.0) * 0.55;
-        float landOnly = 1.0 - waterMask * 0.92;
-        float cities = (cityDots * 2.4 + highwayWeb) * macroUrban * (0.45 + 0.95 * coastBias) * latHabit * landOnly;
-        emissive += uNightGlowColor * cities * nightMask * uNightGlowIntensity * 2.2;
+        // NASA Black Marble-style pinpoint metropolitan city light clusters (never lava-like veins!)
+        float coastBias = uOceanLevel > 0.05 ? exp(-abs(hC - seaThresh) * 18.0) : 0.65;
+        float latHabit = 1.0 - smoothstep(0.55, 0.85, lat);
+        float macroUrban = smoothstep(0.50, 0.78, fbmRot(sn * 8.5 + uSeed * 4.1, 3));
+        float metroCores = pow(noise3(sn * 62.0 + uSeed * 13.0), 6.2);
+        float fineSprawl = pow(noise3(sn * 135.0 + uSeed * 27.0), 5.0);
+        float landOnly = 1.0 - smoothstep(0.15, 0.45, waterMask);
+        float cities = (metroCores * 3.8 + fineSprawl * 1.45) * (0.28 + 0.72 * macroUrban) * (0.35 + 1.05 * coastBias) * latHabit * landOnly;
+        vec3 warmCity = mix(uNightGlowColor, vec3(1.0, 0.94, 0.78), smoothstep(0.3, 0.9, metroCores));
+        emissive += warmCity * cities * nightMask * uNightGlowIntensity * 1.65;
       } else if (uNightGlowMode == 1 && uNightGlowIntensity > 0.05) {
-        float pulse = 0.72 + 0.28 * sin(uTime * 1.35 + fbmRot(sn * 5.0, 2) * 8.0);
-        float bioPattern = smoothstep(0.48, 0.82, fbmRot(sn * 11.0 + uSeed * 2.7, 3));
-        float glowMask = uBiomeStyle == 2 ? sampleIceLineae(sn) : max(waterMask * 0.85, uBiosphereCoverage * 0.55);
-        emissive += uNightGlowColor * bioPattern * glowMask * pulse * nightMask * uNightGlowIntensity * 0.95;
+        float pulse = 0.75 + 0.25 * sin(uTime * 1.2 + fbmRot(sn * 5.0, 2) * 7.0);
+        float bioSpecks = smoothstep(0.56, 0.84, fbmRot(sn * 12.0 + uSeed * 2.7, 3)) * (0.45 + 0.55 * noise3(sn * 42.0 + uSeed));
+        float glowMask = uBiomeStyle == 2 ? sampleIceLineae(sn) : max(waterMask * 0.78, uBiosphereCoverage * 0.45);
+        emissive += uNightGlowColor * bioSpecks * glowMask * pulse * nightMask * uNightGlowIntensity * 0.58;
       } else if (uNightGlowMode == 4 && uNightGlowIntensity > 0.05) {
         // L6 Transcendent Computronium Ecumenopolis: crisp planetary cyan-gold geometric energy lattice!
         float lon = atan(sn.z, sn.x);

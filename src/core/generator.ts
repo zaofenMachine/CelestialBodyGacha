@@ -376,12 +376,17 @@ export function computeVisualParams(
       effSolvent === 'liquid_co2' ||
       effSolvent === 'liquid_nitrogen' ||
       isSupercritical);
-  const hasWaterSea = solid && pressure > 0.006 && t > 245 && t < 375 && effSolvent === 'liquid_water';
+  const hasWaterSea =
+    solid &&
+    effSolvent === 'liquid_water' &&
+    ((subtype === 'ocean_world' && t >= 235 && t < 420) ||
+      (pressure > 0.006 && t > 245 && t < 375) ||
+      (biosphere.hasLife && biosphere.solvent === 'liquid_water' && t >= 235 && t < 420));
 
   const oceanLevel = isSupercritical
-    ? clamp(randRange(rng, 0.72, 0.96))
+    ? clamp(randRange(rng, 0.76, 0.96))
     : hasExoticSurfaceSea
-      ? clamp(randRange(rng, 0.48, 0.82))
+      ? clamp(randRange(rng, subtype === 'ocean_world' ? 0.68 : 0.48, subtype === 'ocean_world' ? 0.94 : 0.82))
       : hasWaterSea
         ? subtype === 'ocean_world'
           ? 0.92
@@ -390,13 +395,15 @@ export function computeVisualParams(
           ? 0.36
           : 0;
 
-  const lavaLevel = solid && !isSupercritical ? clamp((t - 830) / 700) : 0;
+  // NEVER render glowing magma lava fissures on a world that carries a surface liquid/supercritical ocean!
+  const lavaLevel = solid && !isSupercritical && oceanLevel < 0.08 ? clamp((t - 830) / 700) : 0;
   const iceLevel = solid || small ? clamp((265 - t) / 100) : 0;
 
   // Choose SpaceEngineG geological biome style
   let biomeStyle: PlanetBiomeStyle = 'barren';
   if (solid) {
     if (isSupercritical || hasExoticSurfaceSea) biomeStyle = 'exotic_sea';
+    else if (subtype === 'ocean_world' && t < 235) biomeStyle = 'ice';
     else if (subtype === 'lava_world' || lavaLevel > 0.35) biomeStyle = 'lava';
     else if (subtype === 'eyeball_planet') biomeStyle = 'eyeball';
     else if (subtype === 'ice_moon' || (iceLevel > 0.68 && oceanLevel < 0.25)) biomeStyle = 'ice';
@@ -771,7 +778,17 @@ export function generateBodyFromIdentity(params: BodyIdentity & { customName?: s
     ...result,
     physics,
     timeSlice,
-    survival: calculateSurvival(physics, d.category, d.id, anomalies, isReal, real?.catalogId, biosphere),
+    survival: calculateSurvival(
+      physics,
+      d.category,
+      d.id,
+      anomalies,
+      isReal,
+      real?.catalogId,
+      biosphere,
+      atmosphereDetail,
+      oceanDetail,
+    ),
     biosphere,
     atmosphereDetail,
     oceanDetail,
@@ -855,10 +872,51 @@ export function previewBodyAtEvolutionProgress(body: CelestialBody, progress01: 
       visual[key] = clamp(adjusted, 0, key === 'atmosphereIntensity' ? 1.5 : 1);
     }
   }
+  const evoCandidateSolvent = inferCandidateSolvent(
+    d.category,
+    d.id,
+    physics,
+    randFloat(createRng(body.seedHi ^ 0x5b105f37, body.seedLo, 0x71fe)),
+    body.isReal,
+    body.realCatalogId,
+  );
+  const evoAtmo = generateAtmosphereDetail({
+    seedHi: body.seedHi,
+    seedLo: body.seedLo,
+    category: d.category,
+    subtype: d.id,
+    physics,
+    biosphere: body.biosphere,
+    candidateSolvent: evoCandidateSolvent,
+    isReal: body.isReal,
+    realCatalogId: body.realCatalogId,
+  });
+  const evoOcean = generateOceanDetail({
+    seedHi: body.seedHi,
+    seedLo: body.seedLo,
+    category: d.category,
+    subtype: d.id,
+    physics,
+    biosphere: body.biosphere,
+    candidateSolvent: evoCandidateSolvent,
+    oceanLevelVisual: visual.oceanLevel,
+    isReal: body.isReal,
+    realCatalogId: body.realCatalogId,
+  });
   return {
     physics,
     visual,
-    survival: calculateSurvival(physics, d.category, d.id, body.anomalies, body.isReal, body.realCatalogId, body.biosphere),
+    survival: calculateSurvival(
+      physics,
+      d.category,
+      d.id,
+      body.anomalies,
+      body.isReal,
+      body.realCatalogId,
+      body.biosphere,
+      evoAtmo,
+      evoOcean,
+    ),
     stageLabel: d.timeSlices[Math.round(phase * 15)].stageLabel,
   };
 }

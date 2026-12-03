@@ -199,7 +199,7 @@ export const BIOCHEMISTRY_LABELS: Record<
     name: tx('硫铁矿化能自养基', 'Iron–Sulfur Chemosynthetic'),
     short: tx('硫铁化能', 'Fe–S Chemo'),
     floraPalette: [0.56, 0.42, 0.12],
-    biolum: [1.0, 0.76, 0.25],
+    biolum: [0.42, 0.88, 0.66],
   },
   magneto_plasma: {
     name: tx('电磁等离子谐振态', 'Magneto-Plasma Resonance'),

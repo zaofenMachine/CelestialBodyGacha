@@ -717,16 +717,22 @@ export function generateOceanDetail(params: {
     };
   }
 
-  // Subsurface ocean on ice moons
-  if (subtype === 'ice_moon' && effSolvent === 'subsurface_water_ammonia') {
-    const avg = Number(randRange(rng, 22, 135).toFixed(1));
+  // Subsurface ocean on ice moons OR frozen-epoch ocean worlds!
+  if (
+    (subtype === 'ice_moon' && effSolvent === 'subsurface_water_ammonia') ||
+    (subtype === 'ocean_world' && (effSolvent === 'subsurface_water_ammonia' || p.surfaceTempK < 235))
+  ) {
+    const avg = Number(randRange(rng, subtype === 'ocean_world' ? 55 : 22, subtype === 'ocean_world' ? 185 : 135).toFixed(1));
     return {
       hasOcean: true,
       isSubsurface: true,
       avgDepthKm: avg,
       maxDepthKm: Number((avg * randRange(rng, 1.15, 1.45)).toFixed(1)),
       coveragePercent: 100,
-      summary: tx('冰壳之下由潮汐加热维持的全球暗海', 'Global tidally heated ocean beneath a thick ice crust'),
+      summary:
+        subtype === 'ocean_world'
+          ? tx('全球冰封洋壳之下百公里深的液态海洋（低温期冻结表面）', 'Abyssal global liquid ocean sealed beneath a frozen ice shell')
+          : tx('冰壳之下由潮汐加热维持的全球暗海', 'Global tidally heated ocean beneath a thick ice crust'),
       composition: normalizeComposition([
         chem('H₂O', '液态水', 'Water', randRange(rng, 88, 95), '#0ea5e9'),
         chem('NH₃', '氨防冻剂', 'Ammonia', randRange(rng, 2, 8), '#a78bfa'),
@@ -804,7 +810,29 @@ export function generateOceanDetail(params: {
     };
   }
 
-  if (oceanLevelVisual >= 0.08) {
+  // Ocean worlds at high temperature without supercritical override still possess a supercritical steam-water ocean
+  if (subtype === 'ocean_world' && p.surfaceTempK >= 420) {
+    const avg = Number(randRange(rng, 35, 160).toFixed(1));
+    return {
+      hasOcean: true,
+      isSubsurface: false,
+      avgDepthKm: avg,
+      maxDepthKm: Number((avg * randRange(rng, 1.3, 1.8)).toFixed(1)),
+      coveragePercent: 100,
+      summary: tx('高温高压下的全球超临界蒸汽-液态水连续海洋', 'Global hot supercritical steam–water continuum ocean'),
+      composition: normalizeComposition([
+        chem('scH₂O', '超临界水', 'Supercritical Water', randRange(rng, 72, 88), '#14b8a6'),
+        chem('scCO₂', '超临界二氧化碳', 'Supercritical CO₂', randRange(rng, 6, 18), '#0ea5e9'),
+        chem('Salts', '高温溶解盐相', 'Dissolved Salts', randRange(rng, 3, 9), '#e2e8f0'),
+      ]),
+    };
+  }
+
+  if (
+    oceanLevelVisual >= 0.08 ||
+    subtype === 'ocean_world' ||
+    (biosphere.hasLife && biosphere.solvent === 'liquid_water')
+  ) {
     const isOceanWorld = subtype === 'ocean_world';
     const avg = isOceanWorld
       ? Number(randRange(rng, 35, 175).toFixed(1))
@@ -817,7 +845,7 @@ export function generateOceanDetail(params: {
       maxDepthKm: max,
       coveragePercent: isOceanWorld
         ? randInt(rng, 90, 100)
-        : Math.round(clamp(oceanLevelVisual * 96, 14, 88)),
+        : Math.round(clamp(Math.max(0.22, oceanLevelVisual) * 96, 18, 88)),
       summary: isOceanWorld
         ? tx('百公里级无陆地深海，海底铺覆高压七号冰层', 'Abyssal global water world floored by high-pressure Ice VII')
         : tx('液态水盐海与大陆架循环水圈', 'Liquid saline water oceans and continental shelves'),

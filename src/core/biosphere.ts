@@ -83,13 +83,30 @@ export function inferCandidateSolvent(
   }
 
   // Terrestrial / Ocean / Ice / Desert / Lava / Eyeball / Diamond worlds:
-  // Generous physical diversity across water, methane, ammonia, liquid CO2, liquid N2 & supercritical fluid oceans!
+  // Enforce thermal/phase coherence so scorching (>650 K) worlds never carry cryogenic seas + lava simultaneously!
   if (subtype === 'ocean_world') {
+    if (p.surfaceTempK >= 420) return 'supercritical_ocean';
+    if (p.surfaceTempK < 235) {
+      if (roll01 < 0.48) return 'subsurface_water_ammonia';
+      if (roll01 < 0.72) return 'liquid_ammonia';
+      if (roll01 < 0.90) return 'liquid_methane';
+      return 'liquid_nitrogen';
+    }
     if (roll01 < 0.48) return 'liquid_water';
     if (roll01 < 0.72) return 'supercritical_ocean';
     if (roll01 < 0.84) return 'liquid_ammonia';
     if (roll01 < 0.93) return 'liquid_methane';
     return 'liquid_co2';
+  }
+
+  // Hot terrestrial planets (>= 620 K): supercritical fluid ocean, sulfuric cloud, or molten silicate (never cryo methane/N2!)
+  if (p.surfaceTempK >= 620) {
+    if (subtype === 'lava_world' || p.surfaceTempK >= 780) {
+      return roll01 < 0.28 ? 'supercritical_ocean' : 'magma_silicate';
+    }
+    if (roll01 < 0.44) return 'supercritical_ocean';
+    if (roll01 < 0.72) return 'sulfuric_cloud';
+    return 'magma_silicate';
   }
 
   if (subtype === 'temperate_terrestrial') {
@@ -125,10 +142,10 @@ export function inferCandidateSolvent(
     if (roll01 < 0.34) return 'supercritical_ocean';
     if (roll01 < 0.62) return 'liquid_co2';
     if (roll01 < 0.84) return 'liquid_methane';
-    return p.surfaceTempK >= 650 ? 'magma_silicate' : 'dry_lithic';
+    return 'dry_lithic';
   }
 
-  if (subtype === 'lava_world' || p.surfaceTempK >= 720) {
+  if (subtype === 'lava_world') {
     return roll01 < 0.36 ? 'supercritical_ocean' : 'magma_silicate';
   }
 

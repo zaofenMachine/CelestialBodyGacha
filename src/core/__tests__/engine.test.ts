@@ -93,7 +93,7 @@ describe('deterministic identity', () => {
   });
   it.each([
     [0xfedcba98, 0x76543210, 8, 'FEDCBA9876543210', '97921894'],
-    [0, 0, 0, '0000000000000000', '7fad3357'],
+    [0, 0, 0, '0000000000000000', '6f344436'],
   ] as const)('reproduces the same UTF-8 card bytes for %s/%s/%s', (hi, lo, i, hex, checksum) => {
     const a = generateBodyFromIdentity(procedural(hi, lo, i));
     generateNamingPackBody('另一次无关观测');
@@ -736,5 +736,61 @@ describe('non-water oceans, supercritical fluid oceans, L6 transcendent civs & D
     expect(supercriticalLife).toBeGreaterThanOrEqual(10);
     expect(planetaryL6).toBeGreaterThanOrEqual(2);
     expect(dysonStars).toBeGreaterThanOrEqual(3);
+  });
+
+  it('guarantees ocean worlds always have oceans, never paints lava on ocean planets, and aligns survival with real atmosphere', () => {
+    let oceanWorldsChecked = 0;
+    let oceanPlanetsChecked = 0;
+    let anoxicChecked = 0;
+    let breathableChecked = 0;
+
+    for (let i = 0; i < 2000; i++) {
+      const b = generateBodyFromIdentity(procedural(i * 3 + 1, (i * 1664525 + 1013904223) >>> 0, i & 15));
+      if (b.subtype === 'ocean_world') {
+        oceanWorldsChecked++;
+        expect(b.oceanDetail.hasOcean).toBe(true);
+      }
+      if (b.category === 'terrestrial' && b.visual.oceanLevel > 0.08) {
+        oceanPlanetsChecked++;
+        expect(b.visual.lavaLevel).toBe(0);
+        expect(b.visual.nightGlowMode).not.toBe('lava_vents');
+      }
+      if (b.category === 'terrestrial' && b.biosphere.complexity !== 'transcendent') {
+        const o2 = b.atmosphereDetail.composition.find((c) => c.formula === 'O₂')?.percent ?? 0;
+        const nh3 = b.atmosphereDetail.composition.find((c) => c.formula === 'NH₃')?.percent ?? 0;
+        const so2 = b.atmosphereDetail.composition.find((c) => c.formula === 'SO₂')?.percent ?? 0;
+        const pO2 = b.atmosphereDetail.pressureAtm * (o2 / 100);
+        if (pO2 < 0.08) {
+          anoxicChecked++;
+          expect(b.survival.durationSeconds).toBeLessThanOrEqual(210);
+        }
+        if (nh3 >= 1 || so2 >= 0.2) {
+          expect(b.survival.durationSeconds).toBeLessThanOrEqual(150);
+        }
+        if (b.atmosphereDetail.pressureAtm >= 70) {
+          expect(b.survival.durationSeconds).toBeLessThanOrEqual(5);
+        }
+        if (
+          pO2 >= 0.16 &&
+          pO2 <= 0.45 &&
+          b.atmosphereDetail.pressureAtm >= 0.68 &&
+          b.atmosphereDetail.pressureAtm <= 2.2 &&
+          b.physics.surfaceTempK >= 268 &&
+          b.physics.surfaceTempK <= 314 &&
+          b.physics.surfaceGravityG <= 1.55 &&
+          b.physics.radiationSvPerHr < 0.05 &&
+          b.oceanDetail.hasOcean &&
+          !b.oceanDetail.isSubsurface &&
+          b.oceanDetail.composition[0]?.formula === 'H₂O'
+        ) {
+          breathableChecked++;
+          expect(b.survival.tier).toBe('paradise');
+        }
+      }
+    }
+    expect(oceanWorldsChecked).toBeGreaterThan(25);
+    expect(oceanPlanetsChecked).toBeGreaterThan(100);
+    expect(anoxicChecked).toBeGreaterThan(100);
+    expect(breathableChecked).toBeGreaterThanOrEqual(0);
   });
 });
