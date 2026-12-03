@@ -10,8 +10,10 @@ import type {
 import {
   BIOCHEMISTRY_LABELS,
   BIOSPHERE_TEMPLATES,
+  DYSON_SWARM_L6_TEMPLATES,
   LIFE_COMPLEXITY_LABELS,
   SOLVENT_LABELS,
+  TRANSCENDENT_L6_PLANETARY,
 } from '../data/biosphere';
 import { createRng, pickOne, randFloat, randRange } from './prng';
 
@@ -32,90 +34,126 @@ export const STERILE_BIOSPHERE: BiosphereProfile = {
 };
 
 /**
- * Determine the most physically compelling solvent / habitat niche for a planet, moon, or gas giant.
+ * Determine the planetary/moon/giant dominant solvent or exotic ocean regime —
+ * applies to BOTH sterile and life-bearing worlds so players frequently see
+ * non-water oceans (methane, ammonia, liquid CO2, liquid nitrogen) AND supercritical fluid oceans!
  */
 export function inferCandidateSolvent(
   category: CelestialCategory,
   subtype: CelestialSubtypeId,
   p: PhysicsData,
   roll01: number,
+  isReal = false,
+  realCatalogId?: number,
 ): SolventType {
-  if (category === 'star' || category === 'compact' || category === 'black_hole') {
+  if (category === 'star' || category === 'black_hole') {
+    return 'stellar_megastructure';
+  }
+  if (category === 'compact') {
     return 'none';
   }
   if (category === 'small_body') {
-    // Only rare large icy/metallic bodies can host vacuum/radiosynthetic biofilms
-    return p.radiusKm > 80 && roll01 < 0.22 ? 'radiosynthetic_vacuum' : 'none';
+    return p.radiusKm > 80 && roll01 < 0.24 ? 'radiosynthetic_vacuum' : 'none';
   }
-  if (category === 'gas_giant') {
-    if (subtype === 'brown_dwarf') {
-      // Cool Y/T brown dwarfs can harbor temperate cloud decks!
-      return p.surfaceTempK <= 750 ? 'gas_cloud_deck' : 'none';
+
+  // Real Solar System accurate solvents
+  if (isReal && realCatalogId !== undefined) {
+    if (realCatalogId === 1) return 'liquid_water';
+    if (realCatalogId === 16) return 'liquid_methane'; // Titan
+    if (realCatalogId === 15 || realCatalogId === 44 || realCatalogId === 50 || realCatalogId === 51) {
+      return 'subsurface_water_ammonia';
     }
-    if (subtype === 'hot_jupiter' && p.surfaceTempK > 1300) {
-      return roll01 < 0.12 ? 'gas_cloud_deck' : 'none';
+    if (realCatalogId === 36) return 'sulfuric_cloud'; // Venus
+    if (realCatalogId === 52 || realCatalogId === 38) return 'liquid_nitrogen'; // Triton / Pluto cryo
+    if (category === 'gas_giant') return 'gas_cloud_deck';
+  }
+
+  if (category === 'gas_giant') {
+    if (subtype === 'sub_neptune') {
+      // Hycean / Supercritical water-hydrogen ocean worlds!
+      return roll01 < 0.45 ? 'supercritical_ocean' : 'gas_cloud_deck';
+    }
+    if (subtype === 'brown_dwarf') {
+      return p.surfaceTempK <= 850 ? 'gas_cloud_deck' : 'none';
+    }
+    if (subtype === 'hot_jupiter' && p.surfaceTempK > 1400) {
+      return roll01 < 0.16 ? 'gas_cloud_deck' : 'none';
     }
     return 'gas_cloud_deck';
   }
 
-  // Terrestrial / moons / exotic worlds
-  if (subtype === 'lava_world' || p.surfaceTempK >= 700) {
-    return 'magma_silicate';
+  // Terrestrial / Ocean / Ice / Desert / Lava / Eyeball / Diamond worlds:
+  // Generous physical diversity across water, methane, ammonia, liquid CO2, liquid N2 & supercritical fluid oceans!
+  if (subtype === 'ocean_world') {
+    if (roll01 < 0.48) return 'liquid_water';
+    if (roll01 < 0.72) return 'supercritical_ocean';
+    if (roll01 < 0.84) return 'liquid_ammonia';
+    if (roll01 < 0.93) return 'liquid_methane';
+    return 'liquid_co2';
   }
-  if (subtype === 'ice_moon') {
-    if (p.surfaceTempK >= 82 && p.surfaceTempK <= 122 && p.atmosphereAtm >= 0.4) {
-      return 'liquid_methane';
-    }
-    if (p.surfaceTempK >= 58 && p.surfaceTempK <= 81 && p.atmosphereAtm >= 0.2 && roll01 < 0.42) {
-      return 'liquid_nitrogen';
-    }
-    return 'subsurface_water_ammonia';
+
+  if (subtype === 'temperate_terrestrial') {
+    if (roll01 < 0.64) return 'liquid_water';
+    if (roll01 < 0.78) return 'liquid_ammonia';
+    if (roll01 < 0.90) return 'liquid_co2';
+    return 'supercritical_ocean';
   }
-  if (subtype === 'temperate_terrestrial' || subtype === 'ocean_world' || subtype === 'eyeball_planet') {
-    if (p.atmosphereAtm >= 6 && p.surfaceTempK >= 220 && p.surfaceTempK <= 325 && roll01 < 0.22) {
-      return 'liquid_co2';
-    }
-    return 'liquid_water';
-  }
-  if (subtype === 'desert_planet') {
-    if (p.atmosphereAtm >= 12 && p.surfaceTempK >= 380 && p.surfaceTempK <= 760 && roll01 < 0.35) {
-      return 'sulfuric_cloud';
-    }
-    if (p.atmosphereAtm >= 6 && p.surfaceTempK >= 220 && p.surfaceTempK <= 315 && roll01 < 0.35) {
-      return 'liquid_co2';
-    }
-    if (p.surfaceTempK >= 82 && p.surfaceTempK <= 120 && p.atmosphereAtm >= 0.3 && roll01 < 0.35) {
-      return 'liquid_methane';
-    }
-    return 'dry_lithic';
-  }
-  if (subtype === 'carbon_diamond_planet') {
-    if (p.atmosphereAtm >= 5 && p.surfaceTempK >= 215 && p.surfaceTempK <= 330 && roll01 < 0.45) {
-      return 'liquid_co2';
-    }
-    if (p.surfaceTempK >= 80 && p.surfaceTempK <= 125 && roll01 < 0.4) {
-      return 'liquid_methane';
-    }
-    return p.surfaceTempK >= 650 ? 'magma_silicate' : 'dry_lithic';
-  }
-  // barren_rock
-  if (p.surfaceTempK >= 60 && p.surfaceTempK <= 82 && p.atmosphereAtm >= 0.08 && roll01 < 0.28) {
-    return 'liquid_nitrogen';
-  }
-  if (p.surfaceTempK >= 83 && p.surfaceTempK <= 118 && p.atmosphereAtm >= 0.2 && roll01 < 0.32) {
+
+  if (subtype === 'eyeball_planet') {
+    if (roll01 < 0.52) return 'liquid_water';
+    if (roll01 < 0.72) return 'supercritical_ocean';
+    if (roll01 < 0.88) return 'liquid_ammonia';
     return 'liquid_methane';
   }
-  if (p.atmosphereAtm < 0.02) {
-    return roll01 < 0.55 ? 'radiosynthetic_vacuum' : 'dry_lithic';
+
+  if (subtype === 'ice_moon') {
+    if (roll01 < 0.34) return 'subsurface_water_ammonia';
+    if (roll01 < 0.62) return 'liquid_methane';
+    if (roll01 < 0.82) return 'liquid_nitrogen';
+    return 'liquid_ammonia';
   }
-  return 'dry_lithic';
+
+  if (subtype === 'desert_planet') {
+    if (roll01 < 0.28) return 'liquid_co2';
+    if (roll01 < 0.50) return 'supercritical_ocean';
+    if (roll01 < 0.68) return 'liquid_methane';
+    if (roll01 < 0.82) return 'sulfuric_cloud';
+    return 'dry_lithic';
+  }
+
+  if (subtype === 'carbon_diamond_planet') {
+    if (roll01 < 0.34) return 'supercritical_ocean';
+    if (roll01 < 0.62) return 'liquid_co2';
+    if (roll01 < 0.84) return 'liquid_methane';
+    return p.surfaceTempK >= 650 ? 'magma_silicate' : 'dry_lithic';
+  }
+
+  if (subtype === 'lava_world' || p.surfaceTempK >= 720) {
+    return roll01 < 0.36 ? 'supercritical_ocean' : 'magma_silicate';
+  }
+
+  // barren_rock
+  if (roll01 < 0.24) return 'liquid_nitrogen';
+  if (roll01 < 0.44) return 'liquid_methane';
+  if (roll01 < 0.68) return 'dry_lithic';
+  return 'radiosynthetic_vacuum';
+}
+
+export function isSurfaceOceanSolvent(solvent: SolventType): boolean {
+  return (
+    solvent === 'liquid_water' ||
+    solvent === 'liquid_ammonia' ||
+    solvent === 'liquid_methane' ||
+    solvent === 'liquid_co2' ||
+    solvent === 'liquid_nitrogen' ||
+    solvent === 'supercritical_ocean'
+  );
 }
 
 /**
- * Real catalog overrides for famous life-bearing or astrobiology-iconic worlds.
+ * Real catalog overrides for Earth and iconic worlds.
  */
 export function getRealCatalogBiosphere(realCatalogId: number): BiosphereProfile | null {
-  // 1 = Earth!
   if (realCatalogId === 1) {
     return {
       hasLife: true,
@@ -146,8 +184,7 @@ export function getRealCatalogBiosphere(realCatalogId: number): BiosphereProfile
 }
 
 /**
- * Deterministic astrobiology synthesis driven by (seedHi, seedLo, timeSliceIndex) + physical parameters.
- * Guarantees byte-identical reproduction on share-code decode!
+ * Deterministic astrobiology + L6 Transcendent & Dyson Swarm synthesis.
  */
 export function generateBiosphere(params: {
   seedHi: number;
@@ -179,70 +216,113 @@ export function generateBiosphere(params: {
 
   const rng = createRng(seedHi ^ 0x5b105f37, seedLo ^ (timeSliceIndex * 0x9e3779b9), 0x71fe);
   const solventRoll = randFloat(rng);
-  const solvent = inferCandidateSolvent(category, subtype, p, solventRoll);
+  const solvent = inferCandidateSolvent(category, subtype, p, solventRoll, isReal, realCatalogId);
 
   if (solvent === 'none') {
     return STERILE_BIOSPHERE;
   }
 
-  // Real Solar System worlds other than Earth stay realistically sterile (unless iconic exoplanets or anomalies)
+  // ---- DYSON SWARM STARS & PENROSE BLACK HOLES (L6 Transcendent Megastructures!) ----
+  if (solvent === 'stellar_megastructure') {
+    if (isReal) return STERILE_BIOSPHERE; // Real catalog stars/BHs stay scientifically authentic
+    const dysonRoll = randFloat(rng);
+    const eligibleStar =
+      category === 'star' &&
+      subtype !== 'red_supergiant' &&
+      subtype !== 'blue_supergiant';
+    const chance = category === 'black_hole' ? 0.015 : eligibleStar ? 0.032 : 0.008;
+    if (dysonRoll > chance) {
+      return STERILE_BIOSPHERE;
+    }
+
+    const pool =
+      category === 'black_hole'
+        ? DYSON_SWARM_L6_TEMPLATES.filter((t) => t.isBlackHole)
+        : DYSON_SWARM_L6_TEMPLATES.filter((t) => !t.isBlackHole);
+    const choice = pickOne(rng, pool);
+    const coverage = Number(randRange(rng, 0.34, 0.92).toFixed(2));
+    const kardashev = Number(
+      (category === 'black_hole' ? randRange(rng, 2.35, 2.96) : randRange(rng, 1.85, 2.55)).toFixed(2),
+    );
+    return {
+      hasLife: true,
+      complexity: 'transcendent',
+      complexityLevel: 6,
+      solvent: 'stellar_megastructure',
+      biochemistry: 'photonic_computronium',
+      civStatus: 'active',
+      kardashev,
+      dysonCoverage: coverage,
+      archetypeName: choice.archetype,
+      ecologySummary: choice.ecology,
+      biosignature: choice.biosignature,
+      floraPalette: [0.22, 0.88, 1.0],
+      biolumColor: [0.32, 0.94, 1.0],
+      hasCityLights: false,
+    };
+  }
+
+  // Iconic real exoplanets
   if (isReal && realCatalogId !== undefined) {
-    // Iconic real exoplanets with high astrobiology potential get subtle microbial/exotic candidate biospheres!
-    // 9: Kepler-452b, 10: TRAPPIST-1e, 28: K2-18b, 29: Proxima b, 13: Europa, 14: Titan, 43: Enceladus
     const exoCandidateMap: Record<
       number,
-      { solvent: Exclude<SolventType, 'none'>; bio: BiochemistryType; comp: Exclude<LifeComplexity, 'none'> }
+      { solvent: Exclude<SolventType, 'none'>; bio: BiochemistryType; comp: Exclude<LifeComplexity, 'none' | 'transcendent'> }
     > = {
       9: { solvent: 'liquid_water', bio: 'carbon_water', comp: 'macroscopic' },
       10: { solvent: 'liquid_water', bio: 'carbon_water', comp: 'multicellular' },
-      28: { solvent: 'liquid_water', bio: 'carbon_water', comp: 'unicellular' },
-      29: { solvent: 'liquid_water', bio: 'carbon_water', comp: 'unicellular' },
+      30: { solvent: 'supercritical_ocean', bio: 'carbon_water', comp: 'unicellular' }, // K2-18b Hycean supercritical ocean!
+      31: { solvent: 'liquid_water', bio: 'carbon_water', comp: 'unicellular' },
     };
     const cand = exoCandidateMap[realCatalogId];
     if (!cand) {
       return STERILE_BIOSPHERE;
     }
-    return buildBiosphereFromChoice(rng, cand.solvent, cand.bio, cand.comp, p);
+    return buildBiosphereFromChoice(rng, cand.solvent, cand.bio, cand.comp);
   }
 
-  // Base probability of harboring life depends on solvent & physical hospitality
-  let baseLifeChance = 0.08;
+  // Generous base life chances across water, non-water & supercritical ocean worlds!
+  let baseLifeChance = 0.14;
   switch (solvent) {
     case 'liquid_water':
-      baseLifeChance = 0.36 + p.esi * 0.34;
+      baseLifeChance = 0.38 + p.esi * 0.34;
       break;
-    case 'subsurface_water_ammonia':
-      baseLifeChance = 0.24;
+    case 'supercritical_ocean':
+      baseLifeChance = 0.42;
+      break;
+    case 'liquid_ammonia':
+      baseLifeChance = 0.36;
       break;
     case 'liquid_methane':
-      baseLifeChance = 0.26;
+      baseLifeChance = 0.34;
       break;
     case 'liquid_co2':
-      baseLifeChance = 0.24;
+      baseLifeChance = 0.34;
       break;
     case 'liquid_nitrogen':
-      baseLifeChance = 0.16;
+      baseLifeChance = 0.24;
+      break;
+    case 'subsurface_water_ammonia':
+      baseLifeChance = 0.28;
       break;
     case 'sulfuric_cloud':
-      baseLifeChance = 0.20;
+      baseLifeChance = 0.24;
       break;
     case 'gas_cloud_deck':
-      baseLifeChance = subtype === 'sub_neptune' ? 0.22 : subtype === 'brown_dwarf' ? 0.12 : 0.16;
+      baseLifeChance = subtype === 'sub_neptune' ? 0.26 : subtype === 'brown_dwarf' ? 0.15 : 0.20;
       break;
     case 'dry_lithic':
-      baseLifeChance = 0.14;
+      baseLifeChance = 0.18;
       break;
     case 'radiosynthetic_vacuum':
-      baseLifeChance = 0.07;
+      baseLifeChance = 0.10;
       break;
     case 'magma_silicate':
-      baseLifeChance = 0.11;
+      baseLifeChance = 0.15;
       break;
   }
 
-  // Young molten bombardment worlds (< 0.15 Gyr) rarely reach complex life
-  if (p.ageGyr < 0.15 && solvent !== 'magma_silicate') {
-    baseLifeChance *= 0.35;
+  if (p.ageGyr < 0.15 && solvent !== 'magma_silicate' && solvent !== 'supercritical_ocean') {
+    baseLifeChance *= 0.4;
   }
 
   const lifeDraw = randFloat(rng);
@@ -250,28 +330,45 @@ export function generateBiosphere(params: {
     return STERILE_BIOSPHERE;
   }
 
-  // Roll Complexity Tier (L1..L5) with realistic evolutionary filter + age factor
-  const ageMaturity = Math.min(1, p.ageGyr / 3.2);
+  // Roll Complexity Tier (L1..L6!)
+  const ageMaturity = Math.min(1, p.ageGyr / 3.0);
   let compRoll = randFloat(rng);
   if (hasCivilizationSparkAnomaly) {
-    // Guarantee at least macroscopic, strong tilt toward sapient/technological
     compRoll = 0.72 + compRoll * 0.28;
   }
 
-  // Thresholds shift slightly more favorable on older liquid-solvent worlds
   const liquidBonus =
-    solvent === 'liquid_water' || solvent === 'liquid_methane' || solvent === 'liquid_co2'
-      ? 0.06 * ageMaturity
-      : 0.02 * ageMaturity;
+    isSurfaceOceanSolvent(solvent) ? 0.065 * ageMaturity : 0.025 * ageMaturity;
 
-  let complexity: Exclude<LifeComplexity, 'none'>;
-  if (compRoll > 0.965 - liquidBonus * 0.5) {
+  if (compRoll > 0.986 - liquidBonus * 0.35) {
+    // L6 Transcendent Planetary Megacivilization!
+    const l6 = pickOne(rng, TRANSCENDENT_L6_PLANETARY);
+    const kardashev = Number(randRange(rng, 1.65, 2.38).toFixed(2));
+    return {
+      hasLife: true,
+      complexity: 'transcendent',
+      complexityLevel: 6,
+      solvent,
+      biochemistry: 'photonic_computronium',
+      civStatus: 'active',
+      kardashev,
+      archetypeName: l6.archetype,
+      ecologySummary: l6.ecology,
+      biosignature: l6.biosignature,
+      floraPalette: [0.18, 0.80, 0.92],
+      biolumColor: [0.28, 0.96, 1.0],
+      hasCityLights: true,
+    };
+  }
+
+  let complexity: Exclude<LifeComplexity, 'none' | 'transcendent'>;
+  if (compRoll > 0.948 - liquidBonus * 0.5) {
     complexity = 'technological';
-  } else if (compRoll > 0.90 - liquidBonus) {
+  } else if (compRoll > 0.875 - liquidBonus) {
     complexity = 'sapient';
-  } else if (compRoll > 0.74 - liquidBonus * 1.3) {
+  } else if (compRoll > 0.71 - liquidBonus * 1.2) {
     complexity = 'macroscopic';
-  } else if (compRoll > 0.46 - liquidBonus) {
+  } else if (compRoll > 0.44 - liquidBonus) {
     complexity = 'multicellular';
   } else {
     complexity = 'unicellular';
@@ -279,41 +376,37 @@ export function generateBiosphere(params: {
 
   const tpl = BIOSPHERE_TEMPLATES[solvent];
   let bio: BiochemistryType = pickOne(rng, tpl.biochemistries);
-  // Post-biological synthetic civs only make sense at technological tier
   if (bio === 'synthetic_postbio' && complexity !== 'technological') {
     bio = tpl.biochemistries[0];
   }
 
-  return buildBiosphereFromChoice(rng, solvent, bio, complexity, p);
+  return buildBiosphereFromChoice(rng, solvent, bio, complexity);
 }
 
 function buildBiosphereFromChoice(
   rng: () => number,
   solvent: Exclude<SolventType, 'none'>,
   biochemistry: BiochemistryType,
-  complexity: Exclude<LifeComplexity, 'none'>,
-  p: PhysicsData,
+  complexity: Exclude<LifeComplexity, 'none' | 'transcendent'>,
 ): BiosphereProfile {
   const niche = BIOSPHERE_TEMPLATES[solvent];
   const choice = pickOne(rng, niche.templates[complexity]);
   const bioMeta = BIOCHEMISTRY_LABELS[biochemistry];
   const compMeta = LIFE_COMPLEXITY_LABELS[complexity];
 
-  // Determine whether a technological civ is active (glowing city lights) or a silent relic
   let civStatus: BiosphereProfile['civStatus'] = 'none';
   let kardashev: number | undefined;
   let hasCityLights = false;
 
   if (complexity === 'technological') {
-    const isExtinct = choice.archetype.en.toLowerCase().includes('relic') || randFloat(rng) < 0.24;
+    const isExtinct = choice.archetype.en.toLowerCase().includes('relic') || randFloat(rng) < 0.22;
     civStatus = isExtinct ? 'extinct_relic' : 'active';
     if (civStatus === 'active') {
-      kardashev = Number(randRange(rng, 0.72, 1.85).toFixed(2));
+      kardashev = Number(randRange(rng, 0.72, 1.55).toFixed(2));
       hasCityLights = true;
     }
   }
 
-  // Subtle per-seed flora palette variation
   const baseFlora = choice.floraOverride ?? bioMeta.floraPalette;
   const shift = (randFloat(rng) - 0.5) * 0.14;
   const floraPalette: [number, number, number] = [
@@ -322,17 +415,13 @@ function buildBiosphereFromChoice(
     Math.max(0.03, Math.min(0.95, baseFlora[2] + shift * 0.7)),
   ];
 
-  // Active city lights glow warm gold or cyan depending on biochemistry
   const biolumColor: [number, number, number] = hasCityLights
     ? biochemistry === 'silicon_siloxane' || biochemistry === 'synthetic_postbio'
       ? [0.35, 0.92, 1.0]
-      : biochemistry === 'carbon_cryo_azotosome'
+      : biochemistry === 'carbon_cryo_azotosome' || biochemistry === 'boron_nitrogen'
         ? [0.72, 0.58, 1.0]
         : [1.0, 0.78, 0.42]
     : bioMeta.biolum;
-
-  // Avoid unused parameter warning while keeping p available for future refinements
-  void p;
 
   return {
     hasLife: true,

@@ -213,6 +213,23 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                   ★ {pickText(UI_STRINGS.realBadge, lang)}
                 </span>
               )}
+              {body.visual.dysonSwarmIntensity > 0.05 && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/25 text-cyan-100 border border-cyan-300/60 backdrop-blur-md shadow-[0_0_10px_rgba(34,211,238,0.45)]">
+                  ☀ {lang === 'zh' ? '戴森云' : 'Dyson Swarm'}
+                </span>
+              )}
+              {body.visual.supercriticalSheen > 0.05 ? (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-fuchsia-500/25 text-fuchsia-100 border border-cyan-300/50 backdrop-blur-md">
+                  ◈ {lang === 'zh' ? '超临界流体海' : 'Supercritical'}
+                </span>
+              ) : body.oceanDetail.hasOcean &&
+                !body.oceanDetail.isSubsurface &&
+                body.oceanDetail.composition[0] &&
+                body.oceanDetail.composition[0].formula !== 'H₂O' ? (
+                <span className="font-mono-sci text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-500/25 text-teal-100 border border-teal-300/50 backdrop-blur-md">
+                  ≈ {body.oceanDetail.composition[0].formula} {lang === 'zh' ? '异海' : 'Sea'}
+                </span>
+              ) : null}
               {body.biosphere.hasLife && (
                 <span
                   className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-black/70 border backdrop-blur-md flex items-center gap-1"
@@ -529,22 +546,22 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                       <Dna className="w-3.5 h-3.5 shrink-0" />
                       <span>{pickText(compMeta.name, lang)}</span>
                     </div>
-                    {/* 5-pip complexity progression meter */}
-                    <div className="flex items-center gap-1 shrink-0" title={`Complexity L${bio.complexityLevel}/5`}>
-                      {[1, 2, 3, 4, 5].map((lv) => (
+                    {/* 6-pip complexity progression meter (L1–L6 Transcendent) */}
+                    <div className="flex items-center gap-1 shrink-0" title={`Complexity L${bio.complexityLevel}/6`}>
+                      {[1, 2, 3, 4, 5, 6].map((lv) => (
                         <span
                           key={lv}
-                          className="w-2 h-2 rounded-full"
+                          className={`w-2 h-2 ${lv === 6 ? 'rotate-45 rounded-[2px]' : 'rounded-full'}`}
                           style={{
                             backgroundColor: lv <= bio.complexityLevel ? compMeta.color : 'rgba(148,163,184,0.22)',
-                            boxShadow: lv <= bio.complexityLevel ? `0 0 6px ${compMeta.color}` : 'none',
+                            boxShadow: lv <= bio.complexityLevel ? `0 0 ${lv === 6 ? 9 : 6}px ${compMeta.color}` : 'none',
                           }}
                         />
                       ))}
                     </div>
                   </div>
 
-                  {/* Solvent + Biochemistry + Kardashev pills */}
+                  {/* Solvent + Biochemistry + Kardashev + Dyson Capture pills */}
                   <div className="flex flex-wrap gap-1.5 text-[10px]">
                     <span className="px-2 py-0.5 rounded-md bg-slate-950/75 border border-white/12 text-sky-200 font-medium">
                       {pickText(solvMeta.name, lang)} ({solvMeta.formula})
@@ -553,8 +570,21 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                       {pickText(chemMeta.name, lang)}
                     </span>
                     {bio.kardashev !== undefined && (
-                      <span className="font-mono-sci px-2 py-0.5 rounded-md bg-pink-500/20 border border-pink-400/45 text-pink-200 font-bold">
+                      <span
+                        className={`font-mono-sci px-2 py-0.5 rounded-md font-bold border ${
+                          bio.complexityLevel === 6
+                            ? 'bg-cyan-500/25 border-cyan-300/60 text-cyan-100'
+                            : 'bg-pink-500/20 border-pink-400/45 text-pink-200'
+                        }`}
+                      >
                         K-{bio.kardashev.toFixed(2)}
+                      </span>
+                    )}
+                    {bio.dysonCoverage !== undefined && (
+                      <span className="font-mono-sci px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-300/50 text-amber-100 font-bold">
+                        {lang === 'zh'
+                          ? `戴森遮蔽 ${Math.round(bio.dysonCoverage * 100)}%`
+                          : `Dyson ${Math.round(bio.dysonCoverage * 100)}%`}
                       </span>
                     )}
                     {bio.civStatus === 'extinct_relic' && (
@@ -780,18 +810,34 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
 
                 {/* Detailed Ocean Composition, Depth & Coverage */}
                 {(body.category === 'terrestrial' || body.oceanDetail.hasOcean) && (
-                  <div className="rounded-xl bg-slate-950/80 border border-cyan-400/20 p-3 space-y-2">
+                  <div
+                    className={`rounded-xl bg-slate-950/80 border p-3 space-y-2 ${
+                      body.visual.supercriticalSheen > 0.05 ? 'border-fuchsia-400/40' : 'border-cyan-400/20'
+                    }`}
+                  >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-cyan-200">
-                        <Waves className="w-3.5 h-3.5 text-cyan-300" />
+                      <div
+                        className={`flex items-center gap-1.5 text-xs font-semibold ${
+                          body.visual.supercriticalSheen > 0.05 ? 'text-fuchsia-200' : 'text-cyan-200'
+                        }`}
+                      >
+                        <Waves
+                          className={`w-3.5 h-3.5 ${
+                            body.visual.supercriticalSheen > 0.05 ? 'text-fuchsia-300' : 'text-cyan-300'
+                          }`}
+                        />
                         <span>
-                          {body.oceanDetail.isSubsurface
+                          {body.visual.supercriticalSheen > 0.05
                             ? lang === 'zh'
-                              ? '冰下海洋与深度'
-                              : 'Subsurface Ocean & Depth'
-                            : lang === 'zh'
-                              ? '海洋成分与深度'
-                              : 'Ocean Chemistry & Depth'}
+                              ? '超临界流体海洋与深度'
+                              : 'Supercritical Fluid Ocean'
+                            : body.oceanDetail.isSubsurface
+                              ? lang === 'zh'
+                                ? '冰下海洋与深度'
+                                : 'Subsurface Ocean & Depth'
+                              : lang === 'zh'
+                                ? '海洋成分与深度'
+                                : 'Ocean Chemistry & Depth'}
                         </span>
                       </div>
                       <span className="font-mono-sci text-[11px] font-bold text-cyan-100">

@@ -31,6 +31,7 @@ const NIGHT_GLOW_TO_INT: Record<NightGlowMode, number> = {
   biolum: 1,
   cities: 2,
   lava_vents: 3,
+  ecumenopolis: 4,
 };
 
 const RING_STYLE_TO_INT: Record<RingStyle, number> = {
@@ -115,6 +116,8 @@ uniform float uAuroraIntensity;
 uniform vec3 uAuroraColor;
 uniform float uIceLineae;
 uniform float uRayleigh;
+uniform float uDysonSwarm;
+uniform float uSupercritical;
 
 // Real NASA/JPL/SpaceEngine Solar System equirectangular textures
 uniform sampler2D uSurfaceTex;
@@ -813,7 +816,8 @@ vec3 renderTerrestrial(vec3 ro, vec3 rd, vec3 bg, vec3 lightDir) {
       if (uBiomeStyle == 6) {
         seaThresh = mix(0.02, 0.68, smoothstep(-0.15, 0.55, subStellar));
       }
-      float waterMask = uOceanLevel > 0.04 ? 1.0 - smoothstep(seaThresh - 0.018, seaThresh + 0.018, hC) : 0.0;
+      float shoreWidth = mix(0.018, 0.058, clamp(uSupercritical, 0.0, 1.0));
+      float waterMask = uOceanLevel > 0.04 ? 1.0 - smoothstep(seaThresh - shoreWidth, seaThresh + shoreWidth, hC) : 0.0;
       float seaDepth = clamp((seaThresh - hC) / max(0.06, seaThresh), 0.0, 1.0);
 
       vec3 landCol = mix(uSecondary, uPrimary, smoothstep(0.26, 0.78, hC));
@@ -886,8 +890,17 @@ vec3 renderTerrestrial(vec3 ro, vec3 rd, vec3 bg, vec3 lightDir) {
         if (uBiomeStyle == 6) packIce = smoothstep(0.05, -0.30, subStellar);
         if (uBiomeStyle == 5) packIce *= 0.25;
         seaCol = mix(seaCol, vec3(0.78, 0.86, 0.92), packIce);
+        if (uSupercritical > 0.05) {
+          // Supercritical fluid ocean: opalescent critical-point thin-film sheen & continuous sea-sky mist
+          float nvSc = max(0.0, dot(n, -rd));
+          float opPhase = nvSc * 5.2 + fbmRot(sn * 7.2 + uTime * 0.06 + uSeed, 3) * 4.4 + seaDepth * 2.6;
+          vec3 opalescent = 0.54 + 0.46 * cos(vec3(0.0, 1.85, 3.7) + opPhase);
+          seaCol = mix(seaCol, mix(seaCol * 1.12, opalescent * 0.96, 0.46), uSupercritical * (0.42 + 0.58 * (1.0 - nvSc)));
+          emissive += mix(uShallowOceanColor, opalescent, 0.52) * pow(1.0 - nvSc, 2.3) * waterMask * uSupercritical * 0.44 * dayMask;
+        }
         surfCol = mix(landCol, seaCol, waterMask);
-        roughness = mix(roughness, mix(0.11, 0.78, packIce), waterMask);
+        float seaRough = mix(mix(0.11, 0.78, packIce), 0.24, clamp(uSupercritical, 0.0, 1.0));
+        roughness = mix(roughness, seaRough, waterMask);
         reliefSlope *= (1.0 - waterMask);
         craterSlope *= (1.0 - waterMask);
       }
@@ -934,6 +947,22 @@ vec3 renderTerrestrial(vec3 ro, vec3 rd, vec3 bg, vec3 lightDir) {
         float bioPattern = smoothstep(0.48, 0.82, fbmRot(sn * 11.0 + uSeed * 2.7, 3));
         float glowMask = uBiomeStyle == 2 ? sampleIceLineae(sn) : max(waterMask * 0.85, uBiosphereCoverage * 0.55);
         emissive += uNightGlowColor * bioPattern * glowMask * pulse * nightMask * uNightGlowIntensity * 0.95;
+      } else if (uNightGlowMode == 4 && uNightGlowIntensity > 0.05) {
+        // L6 Transcendent Computronium Ecumenopolis: crisp planetary cyan-gold geometric energy lattice!
+        float lon = atan(sn.z, sn.x);
+        float latAng = asin(clamp(sn.y, -0.999, 0.999));
+        float ringLat = pow(max(0.0, cos(latAng * 18.0)), 22.0);
+        float ringLon = pow(max(0.0, cos(lon * 18.0 + sign(sn.y) * 0.25)), 24.0);
+        float diagA = pow(max(0.0, cos((lon + latAng) * 12.0)), 26.0);
+        float diagB = pow(max(0.0, cos((lon - latAng) * 12.0)), 26.0);
+        float lattice = max(max(ringLat, ringLon), max(diagA, diagB) * 0.78);
+        float nodes = pow(max(0.0, cos(latAng * 18.0) * cos(lon * 18.0)), 14.0);
+        float flow = 0.72 + 0.28 * sin(lon * 6.0 - uTime * 2.2 + latAng * 8.0);
+        float regionalMask = smoothstep(0.28, 0.65, fbmRot(sn * 4.5 + uSeed * 2.1, 3));
+        float visMask = mix(nightMask, 1.0, 0.22); // visible across night side and gleaming subtly in twilight!
+        vec3 cyanLine = uNightGlowColor * (lattice * 0.95 + regionalMask * 0.16) * flow;
+        vec3 goldNode = vec3(1.0, 0.84, 0.42) * nodes * 1.9;
+        emissive += (cyanLine + goldNode) * (0.45 + 0.55 * regionalMask) * visMask * uNightGlowIntensity * 1.45;
       }
 
       vec3 groundLit = surfCol * (0.018 + 1.15 * diff * rShadow * cloudShadow) * sunLightCol
@@ -1065,10 +1094,22 @@ vec3 renderGasGiant(vec3 ro, vec3 rd, vec3 bg, vec3 lightDir) {
 
       float nightMask = smoothstep(0.08, -0.22, ndl);
       vec3 bioGlow = vec3(0.0);
-      if (uNightGlowMode != 0 && uNightGlowIntensity > 0.05) {
+      if (uNightGlowMode == 4 && uNightGlowIntensity > 0.05) {
+        float lon = atan(p.z, p.x);
+        float latAng = asin(clamp(p.y, -0.999, 0.999));
+        float grid = max(pow(max(0.0, cos(latAng * 16.0)), 20.0), pow(max(0.0, cos(lon * 16.0)), 22.0));
+        float pulse = 0.76 + 0.24 * sin(lon * 4.0 - uTime * 2.0);
+        bioGlow = mix(uNightGlowColor, vec3(1.0, 0.86, 0.48), grid * 0.4) * grid * pulse * mix(nightMask, 1.0, 0.2) * uNightGlowIntensity * 1.35;
+      } else if (uNightGlowMode != 0 && uNightGlowIntensity > 0.05) {
         float pulse = 0.75 + 0.25 * sin(uTime * 1.4 + phase * 2.0);
         float bandGlow = exp(-pow(abs(p.y) - 0.22, 2.0) / 0.08) * smoothstep(0.46, 0.82, streaks);
         bioGlow = uNightGlowColor * (bandGlow + stormMask * 0.65) * pulse * nightMask * uNightGlowIntensity * 0.85;
+      }
+
+      if (uSupercritical > 0.05) {
+        float opPhase = nv * 4.8 + phase * 0.55 + uTime * 0.08;
+        vec3 opalescent = 0.56 + 0.44 * cos(vec3(0.0, 1.9, 3.8) + opPhase);
+        albedo = mix(albedo, mix(albedo, opalescent, 0.42), uSupercritical * (0.35 + 0.65 * limb));
       }
 
       col = albedo * (0.025 + 1.12 * diff) + uAtmoColor * limb * (0.28 + 0.45 * diff) + irGlow + bioGlow;
@@ -1086,7 +1127,131 @@ vec3 renderGasGiant(vec3 ro, vec3 rd, vec3 bg, vec3 lightDir) {
 }
 
 // ============================================================================
-// 3: STAR (SpaceEngineG Voronoi Granulation + Sunspots + Faculae)
+// 3D DYSON SWARM / MATRIOSHKA BRAIN MEGASTRUCTURE SHELLS (Stars & Penrose BHs)
+// ============================================================================
+vec4 sampleDysonPlane(
+  vec3 ro,
+  vec3 rd,
+  vec3 planeN,
+  float rIn,
+  float rOut,
+  float spinRate,
+  float segCount,
+  float ringIdx,
+  vec3 starTint,
+  out float tHit
+) {
+  tHit = -1.0;
+  float denom = dot(rd, planeN);
+  if (abs(denom) < 0.001) return vec4(0.0);
+  float t = -dot(ro, planeN) / denom;
+  if (t <= 0.02) return vec4(0.0);
+
+  vec3 hit = ro + rd * t;
+  float dist = length(hit);
+  if (dist < rIn || dist > rOut) return vec4(0.0);
+
+  vec3 refAxis = abs(planeN.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+  vec3 uAxis = normalize(cross(refAxis, planeN));
+  vec3 vAxis = cross(planeN, uAxis);
+  float lx = dot(hit, uAxis);
+  float ly = dot(hit, vAxis);
+  float ang = atan(ly, lx);
+  float u = clamp((dist - rIn) / max(0.001, rOut - rIn), 0.0, 1.0);
+
+  // Keplerian rotation of collector panels & orbital relays
+  float rotAng = ang + uTime * spinRate + uSeed * (0.37 + ringIdx * 1.13);
+  float sectorCoord = fract(rotAng * segCount / (2.0 * PI));
+  float sectorId = floor(rotAng * segCount / (2.0 * PI));
+  float sectorRnd = hash12(vec2(sectorId, ringIdx * 19.7 + uSeed * 3.1));
+
+  // Coverage controls how many orbital slots carry collector plates
+  float occupancy = clamp(0.42 + uDysonSwarm * 0.56, 0.35, 0.98);
+  float hasPanel = step(sectorRnd, occupancy);
+
+  // Crisp metallic collector panel geometry with slim inter-panel gaps
+  float panelEdge = smoothstep(0.05, 0.13, sectorCoord) * (1.0 - smoothstep(0.87, 0.95, sectorCoord));
+  float radialTracks = 1.0 - 0.55 * exp(-pow((u - 0.5) * 18.0, 2.0));
+  float radialMask = smoothstep(0.0, 0.09, u) * (1.0 - smoothstep(0.91, 1.0, u));
+  float collectorMask = hasPanel * panelEdge * radialMask * radialTracks;
+
+  // Thin continuous structural rail & cyan laser power-relay ring
+  float railMask = exp(-pow((u - 0.14) * 32.0, 2.0)) + exp(-pow((u - 0.86) * 32.0, 2.0));
+  float alpha = clamp(collectorMask * 0.94 + railMask * 0.52, 0.0, 0.96);
+  if (alpha < 0.02) return vec4(0.0);
+
+  tHit = t;
+  // Inner edge catches blazing starlight; outer faces gleam dark gunmetal + infrared radiator heat
+  float innerGlow = exp(-u * 6.5);
+  float pulse = 0.65 + 0.35 * sin(rotAng * 6.0 - uTime * 3.2 + ringIdx * 2.0);
+  float beacon = smoothstep(0.86, 0.98, sin(rotAng * segCount * 2.0)) * smoothstep(0.38, 0.62, u) * hasPanel;
+
+  vec3 metalDark = vec3(0.025, 0.038, 0.062) + starTint * (0.08 + 0.36 * innerGlow);
+  vec3 cyanRelay = vec3(0.18, 0.92, 1.0) * (railMask * 0.88 + beacon * 1.35) * pulse;
+  vec3 goldBeam = mix(starTint, vec3(1.0, 0.84, 0.42), 0.55) * innerGlow * (0.55 + 0.55 * collectorMask);
+  vec3 col = metalDark * (0.45 + 0.55 * collectorMask) + cyanRelay + goldBeam * 0.65;
+  return vec4(col, alpha);
+}
+
+vec3 compositeDysonSwarm(vec3 ro, vec3 rd, vec3 baseCol, float R, vec3 starTint, float splitT, bool frontPass) {
+  if (uDysonSwarm < 0.05) return baseCol;
+
+  vec3 col = baseCol;
+  // Up to 4 inclined 3D orbital planes forming a live Dyson Swarm / Matrioshka Brain!
+  int ringCount = uDysonSwarm > 0.52 ? 4 : 3;
+  vec4 hitsCol[4];
+  float hitsT[4];
+  int count = 0;
+
+  for (int i = 0; i < 4; i++) {
+    if (i >= ringCount) break;
+    vec3 pN;
+    float rIn, rOut, vel, segs;
+    if (i == 0) {
+      pN = normalize(vec3(0.08, 0.99, 0.05));
+      rIn = R * 1.15; rOut = R * 1.31; vel = 0.36; segs = 22.0;
+    } else if (i == 1) {
+      pN = normalize(vec3(0.66, 0.72, 0.21));
+      rIn = R * 1.36; rOut = R * 1.56; vel = -0.25; segs = 28.0;
+    } else if (i == 2) {
+      pN = normalize(vec3(-0.46, 0.58, 0.67));
+      rIn = R * 1.60; rOut = R * 1.84; vel = 0.18; segs = 34.0;
+    } else {
+      pN = normalize(vec3(0.26, -0.34, 0.90));
+      rIn = R * 1.24; rOut = R * 1.42; vel = -0.31; segs = 26.0;
+    }
+
+    float tHit;
+    vec4 s = sampleDysonPlane(ro, rd, pN, rIn, rOut, vel, segs, float(i), starTint, tHit);
+    if (tHit > 0.0) {
+      bool inPass = frontPass ? (tHit <= splitT) : (tHit > splitT);
+      if (inPass) {
+        hitsCol[count] = s;
+        hitsT[count] = tHit;
+        count++;
+      }
+    }
+  }
+
+  // Far-to-near painter composite (at most 4 items)
+  for (int a = 0; a < 4; a++) {
+    if (a >= count) break;
+    int farIdx = a;
+    for (int b = a + 1; b < 4; b++) {
+      if (b >= count) break;
+      if (hitsT[b] > hitsT[farIdx]) farIdx = b;
+    }
+    if (farIdx != a) {
+      float tmpT = hitsT[a]; hitsT[a] = hitsT[farIdx]; hitsT[farIdx] = tmpT;
+      vec4 tmpC = hitsCol[a]; hitsCol[a] = hitsCol[farIdx]; hitsCol[farIdx] = tmpC;
+    }
+    col = mix(col, hitsCol[a].rgb, hitsCol[a].a);
+  }
+  return col;
+}
+
+// ============================================================================
+// 3: STAR (SpaceEngineG Voronoi Granulation + Sunspots + Faculae + Dyson Swarm)
 // ============================================================================
 vec3 renderStar(vec3 ro, vec3 rd, vec2 uv, vec3 bg) {
   float R = 0.86;
@@ -1106,6 +1271,10 @@ vec3 renderStar(vec3 ro, vec3 rd, vec2 uv, vec3 bg) {
   col += mix(bb, vec3(1.0, 0.48, 0.22), 0.35) * promRing * promMask * uCorona * 0.90;
 
   vec2 sph = intersectSphere(ro, rd, R);
+  float splitT = sph.x > 0.0 ? sph.x : length(ro);
+  // Back half of Dyson Swarm megastructure rings (behind star photosphere)
+  col = compositeDysonSwarm(ro, rd, col, R, bb, splitT, false);
+
   if (sph.x > 0.0) {
     vec3 hit = ro + rd * sph.x;
     vec3 n = normalize(hit);
@@ -1138,6 +1307,9 @@ vec3 renderStar(vec3 ro, vec3 rd, vec2 uv, vec3 bg) {
     starCol += bb * pow(edge, 3.0) * 0.65;
     col = starCol;
   }
+
+  // Front half of Dyson Swarm megastructure rings (eclipsing the blazing photosphere!)
+  col = compositeDysonSwarm(ro, rd, col, R, bb, splitT, true);
   return col;
 }
 
@@ -1183,9 +1355,9 @@ vec3 renderCompact(vec3 ro, vec3 rd, vec2 uv, vec3 bg) {
 }
 
 // ============================================================================
-// 5: BLACK HOLE
+// 5: BLACK HOLE (+ Penrose Ergosphere Megastructure Rings)
 // ============================================================================
-vec3 renderBlackHole(vec2 uv, vec3 rd, vec3 bg) {
+vec3 renderBlackHole(vec3 ro, vec2 uv, vec3 rd, vec3 bg) {
   vec2 p = rot2(uAxialTilt * 0.35 + uOrbit.y * 0.45) * uv;
   float r = length(p);
   float rs = 0.36;
@@ -1195,6 +1367,12 @@ vec3 renderBlackHole(vec2 uv, vec3 rd, vec3 bg) {
     float bend = (rs * rs) / (r * r + 0.02);
     vec3 warpedRd = normalize(rd - vec3(normalize(uv + 1e-5) * bend * 0.25, 0.0));
     col = starfieldBackground(warpedRd);
+  }
+
+  vec2 bhSph = intersectSphere(ro, rd, 0.62);
+  float bhSplitT = bhSph.x > 0.0 ? bhSph.x : length(ro);
+  if (uDysonSwarm > 0.05) {
+    col = compositeDysonSwarm(ro, rd, col, 0.78, vec3(0.45, 0.85, 1.0), bhSplitT, false);
   }
 
   float swirlSpeed = uTime * 1.15;
@@ -1240,6 +1418,9 @@ vec3 renderBlackHole(vec2 uv, vec3 rd, vec3 bg) {
     float fTex = 0.65 + 0.35 * sin(p.x * 16.0 - swirlSpeed * 3.0);
     col += fCol * frontBand * fTex * fDoppler * (0.95 + uAccretion * 0.4);
   }
+  if (uDysonSwarm > 0.05) {
+    col = compositeDysonSwarm(ro, rd, col, 0.78, vec3(0.45, 0.85, 1.0), bhSplitT, true);
+  }
   return col;
 }
 
@@ -1282,7 +1463,7 @@ void main() {
   } else if (uType == 4) {
     col = renderCompact(ro, rd, uv, bg);
   } else {
-    col = renderBlackHole(uv, rd, bg);
+    col = renderBlackHole(ro, uv, rd, bg);
   }
 
   col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
@@ -1344,6 +1525,8 @@ interface UniformLocations {
   uAuroraColor: WebGLUniformLocation | null;
   uIceLineae: WebGLUniformLocation | null;
   uRayleigh: WebGLUniformLocation | null;
+  uDysonSwarm: WebGLUniformLocation | null;
+  uSupercritical: WebGLUniformLocation | null;
   uSurfaceTex: WebGLUniformLocation | null;
   uNightTex: WebGLUniformLocation | null;
   uAuxTex: WebGLUniformLocation | null;
@@ -1482,6 +1665,8 @@ class SharedWebGL2Core {
         uAuroraColor: u('uAuroraColor'),
         uIceLineae: u('uIceLineae'),
         uRayleigh: u('uRayleigh'),
+        uDysonSwarm: u('uDysonSwarm'),
+        uSupercritical: u('uSupercritical'),
         uSurfaceTex: u('uSurfaceTex'),
         uNightTex: u('uNightTex'),
         uAuxTex: u('uAuxTex'),
@@ -1642,6 +1827,8 @@ class SharedWebGL2Core {
     gl.uniform3f(l.uAuroraColor, ac[0], ac[1], ac[2]);
     gl.uniform1f(l.uIceLineae, v.iceLineaeStrength ?? 0);
     gl.uniform1f(l.uRayleigh, v.rayleighStrength ?? v.atmosphereIntensity);
+    gl.uniform1f(l.uDysonSwarm, v.dysonSwarmIntensity ?? 0);
+    gl.uniform1f(l.uSupercritical, v.supercriticalSheen ?? 0);
 
     // Bind real Solar System equirectangular textures when available
     const surfTex = this.getOrLoadTexture(v.surfaceTextureKey);

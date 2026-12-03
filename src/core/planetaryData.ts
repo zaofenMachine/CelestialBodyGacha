@@ -197,6 +197,7 @@ export function generateAtmosphereDetail(params: {
   subtype: CelestialSubtypeId;
   physics: PhysicsData;
   biosphere: BiosphereProfile;
+  candidateSolvent?: import('../types/celestial').SolventType;
   isReal: boolean;
   realCatalogId?: number;
 }): AtmosphereDetail {
@@ -345,8 +346,27 @@ export function generateAtmosphereDetail(params: {
   const rng = createRng(seedHi ^ 0x4a7f219, seedLo ^ 0x31b8c5, 0xa705);
   const g = Math.max(0.02, p.surfaceGravityG);
   const scaleHeightKm = Number(clamp((p.surfaceTempK / (28.0 * g)) * 0.85, 0.8, 120).toFixed(1));
+  const effSolvent = biosphere.hasLife ? biosphere.solvent : params.candidateSolvent ?? biosphere.solvent;
 
   if (category === 'gas_giant') {
+    if (effSolvent === 'supercritical_ocean') {
+      const scAtm = Math.max(p.atmosphereAtm, Number(randRange(rng, 140, 620).toFixed(1)));
+      return {
+        hasAtmosphere: true,
+        pressureAtm: scAtm,
+        scaleHeightKm: Number(clamp(scaleHeightKm * 0.72, 4, 58).toFixed(1)),
+        summary: tx(
+          '富氢氢海（Hycean）高压大气——无缝下潜过渡至全球超临界水海洋',
+          'High-pressure Hycean H₂ envelope transitioning seamlessly into a global supercritical H₂O ocean',
+        ),
+        composition: normalizeComposition([
+          chem('H₂', '氢气', 'Hydrogen', randRange(rng, 68, 79), '#60a5fa'),
+          chem('scH₂O', '超临界水汽', 'Supercritical H₂O', randRange(rng, 10, 22), '#14b8a6'),
+          chem('He', '氦气', 'Helium', randRange(rng, 6, 12), '#fde047'),
+          chem('CH₄/NH₃', '甲烷与氨', 'Methane & Ammonia', randRange(rng, 1, 4), '#a78bfa'),
+        ]),
+      };
+    }
     const isIce = subtype === 'ice_giant' || subtype === 'sub_neptune';
     const isHot = subtype === 'hot_jupiter';
     const h2 = isIce ? randRange(rng, 76, 85) : randRange(rng, 85, 93);
@@ -373,24 +393,48 @@ export function generateAtmosphereDetail(params: {
     };
   }
 
-  if (p.atmosphereAtm < 0.0005) {
+  // Build chemically coherent procedural planetary atmospheres (handle dense exotic oceans before vacuum check!)
+  if (effSolvent === 'supercritical_ocean') {
+    const scAtm = Math.max(p.atmosphereAtm, Number(randRange(rng, 85, 340).toFixed(1)));
     return {
-      hasAtmosphere: false,
-      pressureAtm: p.atmosphereAtm,
-      scaleHeightKm: 0,
-      summary: tx('近乎真空的外逸层（微量溅射钠/氩原子）', 'Near-vacuum exosphere (trace sputtered Na/Ar)'),
-      composition: [],
+      hasAtmosphere: true,
+      pressureAtm: scAtm,
+      scaleHeightKm: Number(clamp(scaleHeightKm * 0.65, 2.5, 45).toFixed(1)),
+      summary: tx(
+        '超临界连续相厚重大气——向下平滑过渡为无界超临界流体海洋',
+        'Dense supercritical continuum atmosphere merging seamlessly into a boundaryless supercritical ocean',
+      ),
+      composition: normalizeComposition([
+        chem('scH₂O', '超临界水汽', 'Supercritical H₂O', randRange(rng, 42, 68), '#14b8a6'),
+        chem('scCO₂', '超临界 CO₂', 'Supercritical CO₂', randRange(rng, 18, 42), '#fb923c'),
+        chem('N₂', '氮气', 'Nitrogen', randRange(rng, 5, 16), '#38bdf8'),
+        chem('NH₃/H₂', '氨与氢', 'Ammonia & Hydrogen', randRange(rng, 2, 10), '#a78bfa'),
+      ]),
     };
   }
 
-  // Build chemically coherent procedural planetary atmospheres
-  if (biosphere.solvent === 'liquid_methane') {
+  if (effSolvent === 'liquid_ammonia') {
+    return {
+      hasAtmosphere: true,
+      pressureAtm: Math.max(p.atmosphereAtm, Number(randRange(rng, 1.2, 6.8).toFixed(2))),
+      scaleHeightKm,
+      summary: tx('低温氮-氨-氢还原性大气与蓝白色氨冰云', 'Cryogenic nitrogen–ammonia reducing sky with ammonia ice clouds'),
+      composition: normalizeComposition([
+        chem('N₂', '氮气', 'Nitrogen', randRange(rng, 72, 86), '#38bdf8'),
+        chem('NH₃', '氨气', 'Ammonia', randRange(rng, 8, 18), '#818cf8'),
+        chem('H₂', '氢气', 'Hydrogen', randRange(rng, 2, 8), '#60a5fa'),
+        chem('CH₄', '甲烷', 'Methane', randRange(rng, 0.5, 4), '#f59e0b'),
+      ]),
+    };
+  }
+
+  if (effSolvent === 'liquid_methane') {
     const n2 = randRange(rng, 84, 95);
     const ch4 = randRange(rng, 3.5, 12);
     const h2 = randRange(rng, 0.5, 2.5);
     return {
       hasAtmosphere: true,
-      pressureAtm: p.atmosphereAtm,
+      pressureAtm: Math.max(p.atmosphereAtm, Number(randRange(rng, 0.9, 3.8).toFixed(2))),
       scaleHeightKm,
       summary: tx('浓雾氮-甲烷低温还原性大气', 'Hazy cryogenic nitrogen–methane reducing atmosphere'),
       composition: normalizeComposition([
@@ -402,7 +446,45 @@ export function generateAtmosphereDetail(params: {
     };
   }
 
-  if (biosphere.solvent === 'liquid_co2' || biosphere.solvent === 'sulfuric_cloud' || subtype === 'lava_world') {
+  if (effSolvent === 'liquid_co2') {
+    return {
+      hasAtmosphere: true,
+      pressureAtm: Math.max(p.atmosphereAtm, Number(randRange(rng, 12, 68).toFixed(1))),
+      scaleHeightKm,
+      summary: tx('高压致密二氧化碳与氮气混合大气', 'High-pressure dense CO₂/N₂ cap sky'),
+      composition: normalizeComposition([
+        chem('CO₂', '二氧化碳', 'Carbon Dioxide', randRange(rng, 78, 95), '#fb923c'),
+        chem('N₂', '氮气', 'Nitrogen', randRange(rng, 3, 18), '#38bdf8'),
+        chem('SO₂', '二氧化硫', 'Sulfur Dioxide', randRange(rng, 0.2, 3.5), '#fde047'),
+      ]),
+    };
+  }
+
+  if (effSolvent === 'liquid_nitrogen') {
+    return {
+      hasAtmosphere: true,
+      pressureAtm: Math.max(p.atmosphereAtm, Number(randRange(rng, 0.4, 2.4).toFixed(2))),
+      scaleHeightKm,
+      summary: tx('极寒氮气-氖气-一氧化碳冰雾大气', 'Cryogenic nitrogen–neon–CO frost-haze atmosphere'),
+      composition: normalizeComposition([
+        chem('N₂', '氮气', 'Nitrogen', randRange(rng, 88, 97), '#38bdf8'),
+        chem('Ne', '氖气', 'Neon', randRange(rng, 1.5, 6), '#f472b6'),
+        chem('CO/CH₄', '一氧化碳与甲烷', 'CO & Methane', randRange(rng, 0.5, 4), '#a78bfa'),
+      ]),
+    };
+  }
+
+  if (p.atmosphereAtm < 0.0005) {
+    return {
+      hasAtmosphere: false,
+      pressureAtm: p.atmosphereAtm,
+      scaleHeightKm: 0,
+      summary: tx('近乎真空的外逸层（微量溅射钠/氩原子）', 'Near-vacuum exosphere (trace sputtered Na/Ar)'),
+      composition: [],
+    };
+  }
+
+  if (effSolvent === 'sulfuric_cloud' || subtype === 'lava_world') {
     const isLava = subtype === 'lava_world' || p.surfaceTempK > 720;
     return {
       hasAtmosphere: true,
@@ -410,9 +492,7 @@ export function generateAtmosphereDetail(params: {
       scaleHeightKm,
       summary: isLava
         ? tx('火山喷发维持的二氧化硫与硅酸盐蒸汽层', 'Volcanic SO₂ and vaporized rock-vapor atmosphere')
-        : biosphere.solvent === 'liquid_co2'
-          ? tx('高压致密二氧化碳与氮气混合大气', 'High-pressure dense CO₂/N₂ supercritical-cap sky')
-          : tx('炽热温室二氧化碳大气与高空硫酸云层', 'Runaway CO₂ greenhouse capped by H₂SO₄ cloud decks'),
+        : tx('炽热温室二氧化碳大气与高空硫酸云层', 'Runaway CO₂ greenhouse capped by H₂SO₄ cloud decks'),
       composition: normalizeComposition(
         isLava
           ? [
@@ -429,7 +509,7 @@ export function generateAtmosphereDetail(params: {
     };
   }
 
-  if (biosphere.solvent === 'liquid_nitrogen' || p.surfaceTempK < 95) {
+  if (p.surfaceTempK < 95) {
     return {
       hasAtmosphere: true,
       pressureAtm: p.atmosphereAtm,
@@ -477,13 +557,26 @@ export function generateOceanDetail(params: {
   subtype: CelestialSubtypeId;
   physics: PhysicsData;
   biosphere: BiosphereProfile;
+  candidateSolvent?: import('../types/celestial').SolventType;
   oceanLevelVisual: number;
   isReal: boolean;
   realCatalogId?: number;
 }): OceanDetail {
-  const { seedHi, seedLo, category, subtype, physics: p, biosphere, oceanLevelVisual, isReal, realCatalogId } = params;
+  const {
+    seedHi,
+    seedLo,
+    category,
+    subtype,
+    physics: p,
+    biosphere,
+    candidateSolvent,
+    oceanLevelVisual,
+    isReal,
+    realCatalogId,
+  } = params;
+  const effSolvent = biosphere.hasLife ? biosphere.solvent : candidateSolvent ?? biosphere.solvent;
 
-  if (category !== 'terrestrial') {
+  if (category !== 'terrestrial' && !(category === 'gas_giant' && subtype === 'sub_neptune' && effSolvent === 'supercritical_ocean')) {
     return {
       hasOcean: false,
       isSubsurface: false,
@@ -584,8 +677,48 @@ export function generateOceanDetail(params: {
 
   const rng = createRng(seedHi ^ 0x7c159a, seedLo ^ 0x10ce4a, 0x0cea);
 
+  // Supercritical Fluid Ocean (no sharp meniscus between sea and sky!)
+  if (effSolvent === 'supercritical_ocean') {
+    const avg = Number(randRange(rng, 24, 145).toFixed(1));
+    return {
+      hasOcean: true,
+      isSubsurface: false,
+      avgDepthKm: avg,
+      maxDepthKm: Number((avg * randRange(rng, 1.35, 2.0)).toFixed(1)),
+      coveragePercent: Math.round(clamp(Math.max(0.68, oceanLevelVisual) * 100, 62, 100)),
+      summary: tx(
+        '无海平面边界的超临界流体海洋（兼具液体高溶解力与气体零表面张力）',
+        'Boundaryless supercritical fluid ocean combining liquid solvency with gas-like zero surface tension',
+      ),
+      composition: normalizeComposition([
+        chem('scH₂O', '超临界水', 'Supercritical Water', randRange(rng, 48, 72), '#14b8a6'),
+        chem('scCO₂', '超临界二氧化碳', 'Supercritical CO₂', randRange(rng, 16, 36), '#0ea5e9'),
+        chem('scNH₃', '超临界氨', 'Supercritical Ammonia', randRange(rng, 4, 14), '#a78bfa'),
+        chem('Salts', '溶解超临界盐相', 'Dissolved Mineral Phase', randRange(rng, 2, 8), '#e2e8f0'),
+      ]),
+    };
+  }
+
+  // Liquid Ammonia Surface Ocean
+  if (effSolvent === 'liquid_ammonia') {
+    const avg = Number(randRange(rng, 2.8, 22).toFixed(1));
+    return {
+      hasOcean: true,
+      isSubsurface: false,
+      avgDepthKm: avg,
+      maxDepthKm: Number((avg * randRange(rng, 1.4, 2.3)).toFixed(1)),
+      coveragePercent: Math.round(clamp(Math.max(0.45, oceanLevelVisual) * 95, 36, 94)),
+      summary: tx('深靛蓝色低温液态氨与水氨混合地表海洋', 'Frigid indigo liquid-ammonia & water-ammonia surface ocean'),
+      composition: normalizeComposition([
+        chem('NH₃', '液态氨', 'Liquid Ammonia', randRange(rng, 66, 84), '#6366f1'),
+        chem('H₂O', '溶解水相', 'Water Antisolvent', randRange(rng, 10, 24), '#0ea5e9'),
+        chem('NH₄⁺', '铵盐矿液', 'Ammonium Salts', randRange(rng, 3, 10), '#c084fc'),
+      ]),
+    };
+  }
+
   // Subsurface ocean on ice moons
-  if (subtype === 'ice_moon' && oceanLevelVisual < 0.15) {
+  if (subtype === 'ice_moon' && effSolvent === 'subsurface_water_ammonia') {
     const avg = Number(randRange(rng, 22, 135).toFixed(1));
     return {
       hasOcean: true,
@@ -603,14 +736,14 @@ export function generateOceanDetail(params: {
   }
 
   // Exotic liquid methane / CO2 / nitrogen surface oceans
-  if (biosphere.solvent === 'liquid_methane' || (subtype === 'ice_moon' && oceanLevelVisual >= 0.15)) {
-    const avg = Number(randRange(rng, 0.25, 4.8).toFixed(2));
+  if (effSolvent === 'liquid_methane') {
+    const avg = Number(randRange(rng, 0.35, 5.2).toFixed(2));
     return {
       hasOcean: true,
       isSubsurface: false,
       avgDepthKm: avg,
       maxDepthKm: Number((avg * randRange(rng, 1.6, 2.8)).toFixed(2)),
-      coveragePercent: Math.round(clamp(oceanLevelVisual * 88, 12, 85)),
+      coveragePercent: Math.round(clamp(Math.max(0.4, oceanLevelVisual) * 88, 22, 86)),
       summary: tx('低温液态甲烷与乙烷交汇的琥珀烃海', 'Cryogenic amber hydrocarbon seas of liquid methane & ethane'),
       composition: normalizeComposition([
         chem('CH₄', '液态甲烷', 'Liquid Methane', randRange(rng, 45, 68), '#f59e0b'),
@@ -620,31 +753,31 @@ export function generateOceanDetail(params: {
     };
   }
 
-  if (biosphere.solvent === 'liquid_co2') {
+  if (effSolvent === 'liquid_co2') {
     const avg = Number(randRange(rng, 4.5, 28).toFixed(1));
     return {
       hasOcean: true,
       isSubsurface: false,
       avgDepthKm: avg,
       maxDepthKm: Number((avg * randRange(rng, 1.4, 2.2)).toFixed(1)),
-      coveragePercent: Math.round(clamp(oceanLevelVisual * 92, 24, 92)),
-      summary: tx('高压低黏度银青色超临界二氧化碳海洋', 'High-pressure silvery-teal supercritical CO₂ ocean'),
+      coveragePercent: Math.round(clamp(Math.max(0.42, oceanLevelVisual) * 92, 28, 92)),
+      summary: tx('高压低黏度银青色液态二氧化碳海洋', 'High-pressure silvery-teal liquid CO₂ ocean'),
       composition: normalizeComposition([
-        chem('scCO₂', '超临界 CO₂', 'Supercritical CO₂', randRange(rng, 82, 94), '#14b8a6'),
+        chem('CO₂(l)', '液态二氧化碳', 'Liquid CO₂', randRange(rng, 82, 94), '#14b8a6'),
         chem('H₂O', '溶解水相', 'Dissolved Water', randRange(rng, 3, 12), '#0ea5e9'),
         chem('SO₂/H₂CO₃', '酸性矿液', 'Carbonic/Sulfur Salts', randRange(rng, 2, 7), '#fde047'),
       ]),
     };
   }
 
-  if (biosphere.solvent === 'liquid_nitrogen') {
+  if (effSolvent === 'liquid_nitrogen') {
     const avg = Number(randRange(rng, 0.6, 7.5).toFixed(2));
     return {
       hasOcean: true,
       isSubsurface: false,
       avgDepthKm: avg,
       maxDepthKm: Number((avg * randRange(rng, 1.5, 2.4)).toFixed(2)),
-      coveragePercent: Math.round(clamp(oceanLevelVisual * 86, 18, 82)),
+      coveragePercent: Math.round(clamp(Math.max(0.38, oceanLevelVisual) * 86, 22, 84)),
       summary: tx('超低温幽蓝液态氮与液氖海盆', 'Ultra-cryogenic indigo liquid nitrogen & neon basins'),
       composition: normalizeComposition([
         chem('N₂', '液态氮', 'Liquid Nitrogen', randRange(rng, 78, 90), '#6366f1'),

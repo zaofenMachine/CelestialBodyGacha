@@ -92,8 +92,8 @@ describe('deterministic identity', () => {
     expect(stream(0, 0, 0).every((x) => x >= 0 && x < 1)).toBe(true);
   });
   it.each([
-    [0xfedcba98, 0x76543210, 8, 'FEDCBA9876543210', '2d0cc582'],
-    [0, 0, 0, '0000000000000000', 'bfb4d362'],
+    [0xfedcba98, 0x76543210, 8, 'FEDCBA9876543210', '97921894'],
+    [0, 0, 0, '0000000000000000', '7fad3357'],
   ] as const)('reproduces the same UTF-8 card bytes for %s/%s/%s', (hi, lo, i, hex, checksum) => {
     const a = generateBodyFromIdentity(procedural(hi, lo, i));
     generateNamingPackBody('另一次无关观测');
@@ -678,5 +678,63 @@ describe('planetary chemistry, companions, ring diversity & Solar System maps', 
     expect(totalRinged).toBeGreaterThan(20);
     expect(styles.size).toBeGreaterThanOrEqual(4);
     expect(slender / totalRinged).toBeGreaterThan(0.5);
+  });
+});
+
+describe('non-water oceans, supercritical fluid oceans, L6 transcendent civs & Dyson Swarm stars', () => {
+  it('delivers frequent non-water and supercritical fluid oceans in goldilocks_habitable pulls', () => {
+    const draw = rollPack('goldilocks_habitable', 200, 30, INITIAL_PITY, 0x51a9c301);
+    let nonWaterOceans = 0;
+    let supercriticalOceans = 0;
+    const exoticFormulas = new Set<string>();
+    for (const b of draw.bodies) {
+      if (b.oceanDetail.hasOcean && !b.oceanDetail.isSubsurface) {
+        const primary = b.oceanDetail.composition[0]?.formula ?? '';
+        if (primary && primary !== 'H₂O') {
+          nonWaterOceans++;
+          exoticFormulas.add(primary);
+        }
+      }
+      if (b.visual.supercriticalSheen > 0.2) {
+        supercriticalOceans++;
+        expect(b.oceanDetail.hasOcean).toBe(true);
+        expect(b.atmosphereDetail.pressureAtm).toBeGreaterThanOrEqual(70);
+      }
+      expect(rebuild(b)).toStrictEqual(b);
+    }
+    expect(nonWaterOceans / draw.bodies.length).toBeGreaterThanOrEqual(0.28);
+    expect(supercriticalOceans).toBeGreaterThanOrEqual(15);
+    expect(exoticFormulas.size).toBeGreaterThanOrEqual(4);
+  });
+
+  it('generates supercritical fluid ocean life, L6 planetary ecumenopoleis, and Dyson Swarm stars', () => {
+    let supercriticalLife = 0;
+    let planetaryL6 = 0;
+    let dysonStars = 0;
+    for (let s = 0; s < 3500; s++) {
+      const b = generateBodyFromIdentity(procedural(s * 7 + 13, (s * 2654435761 + 17) >>> 0, s & 15));
+      if (b.biosphere.hasLife && b.biosphere.solvent === 'supercritical_ocean') {
+        supercriticalLife++;
+        expect(b.visual.supercriticalSheen).toBeGreaterThan(0.2);
+      }
+      if (b.biosphere.hasLife && b.biosphere.complexity === 'transcendent') {
+        expect(b.biosphere.complexityLevel).toBe(6);
+        expect(b.biosphere.kardashev).toBeGreaterThanOrEqual(1.6);
+        expect(rebuild(b)).toStrictEqual(b);
+        if (b.category === 'star') {
+          dysonStars++;
+          expect(b.biosphere.solvent).toBe('stellar_megastructure');
+          expect(b.biosphere.dysonCoverage).toBeGreaterThan(0.1);
+          expect(b.visual.dysonSwarmIntensity).toBeGreaterThan(0.1);
+          expect(['SSR', 'UR']).toContain(b.rarity);
+        } else if (b.category === 'terrestrial') {
+          planetaryL6++;
+          expect(b.visual.nightGlowMode).toBe('ecumenopolis');
+        }
+      }
+    }
+    expect(supercriticalLife).toBeGreaterThanOrEqual(10);
+    expect(planetaryL6).toBeGreaterThanOrEqual(2);
+    expect(dysonStars).toBeGreaterThanOrEqual(3);
   });
 });

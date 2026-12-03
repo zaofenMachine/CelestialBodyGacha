@@ -52,6 +52,35 @@ export function calculateSurvival(
   if (!biosphere || !biosphere.hasLife || (isReal && realCatalogId === 1)) {
     return base;
   }
+  if (biosphere.solvent === 'stellar_megastructure') {
+    return assessment(
+      'habitable_harsh',
+      30 * 86400,
+      '戴森云外环走廊',
+      'Dyson Swarm service deck',
+      '你意外迫降在戴森云外层光能集热板的生态维护走廊上——只要不走出气闸，就能隔着防辐射舷窗俯瞰脚下沸腾的恒星与百万面反光巨镜。',
+      'You landed on a pressurized maintenance gallery of an outer Dyson Swarm collector ring—safe indoors with a front-row view of the caged star below.',
+    );
+  }
+  if (biosphere.complexity === 'transcendent') {
+    return assessment(
+      'paradise',
+      120 * 31557600,
+      'L6 超越文明托管',
+      'L6 Transcendent sanctuary',
+      '你刚跃迁进入轨道，当地 L6 超越文明便在 0.001 秒内为你展开力场穹顶并备份了全部记忆——在这里衰老只是个可选项。',
+      'Within 1 millisecond of drop-in, the local L6 Transcendent civilization deploys a force-field habitat around you and backs up your connectome.',
+    );
+  }
+  if (biosphere.solvent === 'supercritical_ocean') {
+    return {
+      ...base,
+      verdict: tx(
+        '没有海平面也没有天空——在数百倍大气压的虹彩超临界流体中，你的舱体瞬间被压缩成一粒发光结晶，周围正有跨相态巨兽优雅游过。',
+        'With no boundary between sea and sky, the iridescent supercritical fluid crushes your suit into a glowing crystal while trans-critical leviathans glide past.',
+      ),
+    };
+  }
   if (biosphere.complexity === 'technological' && biosphere.civStatus === 'active') {
     return {
       ...base,

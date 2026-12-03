@@ -136,27 +136,36 @@ export function evaluateDimensions(p: PhysicsData, context: ScoreContext): Recor
   const shield = clamp(p.magneticFieldTesla / 0.00003),
     pressure = p.atmosphereAtm > 0 ? clamp(1 - Math.abs(log10(p.atmosphereAtm)) / 2) : 0;
   const bio = context.biosphere;
+  const isDyson = Boolean(bio?.hasLife && bio.solvent === 'stellar_megastructure');
+  const isTranscendentPlanet = Boolean(
+    context.prominenceRank === undefined && bio?.hasLife && bio.complexityLevel === 6 && !isDyson,
+  );
   const bioComplexityBoost =
     context.prominenceRank === undefined && bio?.hasLife
-      ? [0, 1.2, 2.6, 4.4, 6.4, 8.6][bio.complexityLevel]
+      ? [0, 1.2, 2.6, 4.4, 6.4, 8.8, 16.5][bio.complexityLevel]
       : 0;
-  const complexity = ['star', 'compact', 'black_hole'].includes(category)
-    ? 24
-    : Math.max(
-        1 - p.esi,
-        24 -
-          clamp(
-            chemistry +
-              13 * p.esi +
-              solvent +
-              pressure +
-              shield +
-              bioComplexityBoost +
-              (anomalies.some((a) => a.isCivilization) ? 8 : 0),
-            0,
-            24,
-          ),
-      );
+  const complexity =
+    ['star', 'compact', 'black_hole'].includes(category) && !isDyson
+      ? 24
+      : isDyson
+        ? clamp(5.5 - (bio?.dysonCoverage ?? 0.5) * 4.5, 0.4, 6.0)
+        : isTranscendentPlanet
+          ? clamp(1.4 - ((bio?.kardashev ?? 1.8) - 1.6) * 1.2, 0.25, 1.6)
+          : Math.max(
+              1 - p.esi,
+              24 -
+                clamp(
+                  chemistry +
+                    13 * p.esi +
+                    solvent +
+                    pressure +
+                    shield +
+                    bioComplexityBoost +
+                    (anomalies.some((a) => a.isCivilization) ? 8 : 0),
+                  0,
+                  24,
+                ),
+            );
   // A luminous stellar binary remains fed for roughly its donor phase. Magnetars
   // lose their intense magnetic activity long before their remnant disappears.
   const stableGyr =
@@ -168,19 +177,21 @@ export function evaluateDimensions(p: PhysicsData, context: ScoreContext): Recor
   const stable = interpolate(log10(Math.max(1e-12, stableGyr)), STABLE);
   // Apparent flux, proximity, rarity of subtype and exceptional events define visibility.
   const flux = log10(Math.max(1e-40, power) / (1 + p.distanceLy * p.distanceLy));
+  const dysonPromBoost = isDyson ? 7.5 : isTranscendentPlanet ? 11.5 : 0;
   const spatial = clamp(
     23.9 -
       0.18 * clamp(flux + 9, 0, 35) -
       0.13 * (24 - log10(SUBTYPE_MAP[subtype].baseCosmicAbundance)) -
       1.5 * clamp(-log10(Math.max(0.000001, p.distanceLy)), 0, 6) -
-      tagStrength,
+      tagStrength -
+      dysonPromBoost,
     0,
     24,
   );
   const ranks: Record<DimensionKey, number> = {
     mass: pow10(scale),
-    energy: pow10(energy),
-    extremity: pow10(clamp(24 - extremes, 0, 24)),
+    energy: pow10(isTranscendentPlanet ? Math.min(energy, 11.5) : energy),
+    extremity: pow10(clamp(24 - Math.max(extremes, isTranscendentPlanet ? 13.5 : 0), 0, 24)),
     complexity: pow10(complexity),
     longevity: pow10(stable),
     prominence: context.prominenceRank ?? pow10(spatial),

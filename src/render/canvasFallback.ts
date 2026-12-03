@@ -211,6 +211,31 @@ export function renderCelestial2D(
       ctx.fill();
     }
     ctx.restore();
+
+    // 2D fallback Dyson Swarm megastructure rings around star
+    if ((v.dysonSwarmIntensity ?? 0) > 0.05) {
+      const tilts = [-0.28, 0.52, -0.82];
+      tilts.forEach((tilt, idx) => {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(tilt);
+        ctx.scale(1, 0.34);
+        ctx.setLineDash([8, 4, 14, 5]);
+        ctx.lineDashOffset = -timeSec * (18 + idx * 8) * (idx % 2 === 0 ? 1 : -1);
+        ctx.strokeStyle = 'rgba(18, 28, 44, 0.92)';
+        ctx.lineWidth = starR * 0.14;
+        ctx.beginPath();
+        ctx.arc(0, 0, starR * (1.22 + idx * 0.22), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(56, 224, 255, 0.72)';
+        ctx.lineWidth = Math.max(1.2, starR * 0.03);
+        ctx.beginPath();
+        ctx.arc(0, 0, starR * (1.22 + idx * 0.22), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      });
+    }
+
     ctx.restore();
     return;
   }
@@ -411,14 +436,19 @@ export function renderCelestial2D(
   ctx.fillStyle = term;
   ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
 
-  // Night-side city lights or alien bioluminescence in 2D fallback
-  if (v.nightGlowMode === 'cities' || v.nightGlowMode === 'biolum') {
+  // Night-side city lights, L6 ecumenopolis lattice, or alien bioluminescence in 2D fallback
+  if (v.nightGlowMode === 'cities' || v.nightGlowMode === 'biolum' || v.nightGlowMode === 'ecumenopolis') {
     const ngc = v.nightGlowColor ?? [1, 0.8, 0.4];
     for (let i = 0; i < 16; i++) {
       const gx = cx + radius * (0.18 + hash2d(starSeed + i, 4.1) * 0.65);
       const gy = cy + (hash2d(starSeed + i, 8.9) - 0.5) * radius * 1.15;
-      const gr = v.nightGlowMode === 'cities' ? 1.4 + hash2d(starSeed, i) * 1.6 : 3.5 + hash2d(starSeed, i) * 5;
-      ctx.fillStyle = rgbStr(ngc, v.nightGlowMode === 'cities' ? 0.85 : 0.42);
+      const gr =
+        v.nightGlowMode === 'cities'
+          ? 1.4 + hash2d(starSeed, i) * 1.6
+          : v.nightGlowMode === 'ecumenopolis'
+            ? 2.2 + hash2d(starSeed, i) * 2.0
+            : 3.5 + hash2d(starSeed, i) * 5;
+      ctx.fillStyle = rgbStr(ngc, v.nightGlowMode === 'biolum' ? 0.42 : 0.88);
       ctx.beginPath();
       ctx.arc(gx, gy, gr, 0, Math.PI * 2);
       ctx.fill();

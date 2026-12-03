@@ -151,7 +151,8 @@ export type LifeComplexity =
   | 'multicellular'
   | 'macroscopic'
   | 'sapient'
-  | 'technological';
+  | 'technological'
+  | 'transcendent';
 
 export const LIFE_COMPLEXITY_ORDER: readonly LifeComplexity[] = [
   'none',
@@ -160,20 +161,24 @@ export const LIFE_COMPLEXITY_ORDER: readonly LifeComplexity[] = [
   'macroscopic',
   'sapient',
   'technological',
+  'transcendent',
 ] as const;
 
 export type SolventType =
   | 'none'
   | 'liquid_water'
   | 'subsurface_water_ammonia'
+  | 'liquid_ammonia'
   | 'liquid_methane'
   | 'liquid_co2'
   | 'liquid_nitrogen'
+  | 'supercritical_ocean'
   | 'sulfuric_cloud'
   | 'gas_cloud_deck'
   | 'dry_lithic'
   | 'radiosynthetic_vacuum'
-  | 'magma_silicate';
+  | 'magma_silicate'
+  | 'stellar_megastructure';
 
 export type BiochemistryType =
   | 'none'
@@ -183,18 +188,20 @@ export type BiochemistryType =
   | 'boron_nitrogen'
   | 'iron_sulfur_chemo'
   | 'magneto_plasma'
-  | 'synthetic_postbio';
+  | 'synthetic_postbio'
+  | 'photonic_computronium';
 
 export type CivilizationStatus = 'none' | 'active' | 'extinct_relic';
 
 export interface BiosphereProfile {
   hasLife: boolean;
   complexity: LifeComplexity;
-  complexityLevel: 0 | 1 | 2 | 3 | 4 | 5;
+  complexityLevel: 0 | 1 | 2 | 3 | 4 | 5 | 6;
   solvent: SolventType;
   biochemistry: BiochemistryType;
   civStatus: CivilizationStatus;
-  kardashev?: number; // e.g. 0.73 for Earth, 0.8..2.1 for active tech civs
+  kardashev?: number; // e.g. 0.73 for Earth, 0.8..1.6 for L5, 1.8..3.0 for L6!
+  dysonCoverage?: number; // 0..1 for Dyson Swarm stars / megastructures
   archetypeName: LocalizedText;
   ecologySummary: LocalizedText;
   biosignature: LocalizedText;
@@ -212,7 +219,7 @@ export type PlanetBiomeStyle =
   | 'exotic_sea'
   | 'eyeball';
 
-export type NightGlowMode = 'none' | 'biolum' | 'cities' | 'lava_vents';
+export type NightGlowMode = 'none' | 'biolum' | 'cities' | 'lava_vents' | 'ecumenopolis';
 
 export type RingStyle =
   | 'delicate_uranus'
@@ -303,6 +310,8 @@ export interface VisualParams {
   iceLineaeStrength: number; // 0..1 Europa-style fractures
   rayleighStrength: number; // 0..2 physical scattering shell
   ringStyle: RingStyle;
+  dysonSwarmIntensity: number; // 0..1 3D rotating Dyson Swarm megastructure rings around star/BH
+  supercriticalSheen: number; // 0..1 iridescent supercritical fluid ocean & haze continuum
   surfaceTextureKey?: string;
   nightTextureKey?: string;
   auxTextureKey?: string;
@@ -415,6 +424,7 @@ export interface CompactCardRecord {
   lifeComplexity?: LifeComplexity;
   solvent?: SolventType;
   biochemistry?: BiochemistryType;
+  hasDysonSwarm?: boolean;
 }
 
 export interface TrayPackItem {

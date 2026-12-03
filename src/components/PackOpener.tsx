@@ -1021,6 +1021,11 @@ export const PackOpener: React.FC = () => {
                             {lang === 'zh' ? '破纪录!' : 'REC!'}
                           </span>
                         )}
+                        {item.body.visual.dysonSwarmIntensity > 0.05 && (
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-cyan-400 text-slate-950">
+                            ☀ {lang === 'zh' ? '戴森云' : 'DYSON'}
+                          </span>
+                        )}
                         {item.body.biosphere.hasLife && (
                           <span
                             className="font-mono-sci text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/75 border flex items-center gap-0.5"
@@ -1034,6 +1039,18 @@ export const PackOpener: React.FC = () => {
                           </span>
                         )}
                       </div>
+                      {item.body.visual.supercriticalSheen > 0.05 ? (
+                        <span className="absolute bottom-1.5 left-1.5 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-fuchsia-500/40 text-fuchsia-100 border border-cyan-300/45 backdrop-blur-sm">
+                          ◈ {lang === 'zh' ? '超临界海' : 'Supercritical'}
+                        </span>
+                      ) : item.body.oceanDetail.hasOcean &&
+                        !item.body.oceanDetail.isSubsurface &&
+                        item.body.oceanDetail.composition[0] &&
+                        item.body.oceanDetail.composition[0].formula !== 'H₂O' ? (
+                        <span className="absolute bottom-1.5 left-1.5 font-mono-sci text-[9px] font-semibold px-1.5 py-0.5 rounded bg-black/70 text-cyan-200 border border-cyan-400/40 backdrop-blur-sm">
+                          {item.body.oceanDetail.composition[0].formula} {lang === 'zh' ? '海' : 'Sea'}
+                        </span>
+                      ) : null}
                     </div>
                     <div className="p-2 flex-1 flex flex-col justify-between">
                       <div className="text-xs font-bold text-white truncate">

@@ -16,7 +16,7 @@ import { RARITY_ORDER } from '../types/celestial';
 import { CIVILIZATION_SPARKS, PHYSICAL_ANOMALIES, type AnomalyDefinition } from '../data/anomalies';
 import { REAL_CATALOG, REAL_CATALOG_MAP, type RealCatalogEntry } from '../data/realCatalog';
 import { SOLVENT_LABELS } from '../data/biosphere';
-import { generateBiosphere, STERILE_BIOSPHERE } from './biosphere';
+import { generateBiosphere, inferCandidateSolvent, STERILE_BIOSPHERE } from './biosphere';
 import {
   generateAtmosphereDetail,
   generateCompanionSystem,
@@ -45,6 +45,7 @@ import {
   pickOne,
   pickWeighted,
   pow10,
+  randFloat,
   randInt,
   randLogRange,
   randRange,
@@ -357,34 +358,47 @@ export function computeVisualParams(
   const atmo = clamp(log10(1 + pressure * 12) * 0.62, 0, 1.35);
   const primary = stellar ? blackbodyRgb(t) : paint(d.basePrimary);
 
-  const solventMeta = SOLVENT_LABELS[biosphere.solvent];
+  const candidateSolvent = inferCandidateSolvent(
+    c,
+    subtype,
+    physics,
+    randFloat(createRng(seedHi ^ 0x5b105f37, seedLo, 0x71fe)),
+    realCatalogId !== undefined,
+    realCatalogId,
+  );
+  const effSolvent = biosphere.hasLife ? biosphere.solvent : candidateSolvent;
+  const solventMeta = SOLVENT_LABELS[effSolvent];
+  const isSupercritical = effSolvent === 'supercritical_ocean';
   const hasExoticSurfaceSea =
     solid &&
-    (biosphere.solvent === 'liquid_methane' ||
-      biosphere.solvent === 'liquid_co2' ||
-      biosphere.solvent === 'liquid_nitrogen');
-  const hasWaterSea = solid && pressure > 0.006 && t > 245 && t < 375;
+    (effSolvent === 'liquid_methane' ||
+      effSolvent === 'liquid_ammonia' ||
+      effSolvent === 'liquid_co2' ||
+      effSolvent === 'liquid_nitrogen' ||
+      isSupercritical);
+  const hasWaterSea = solid && pressure > 0.006 && t > 245 && t < 375 && effSolvent === 'liquid_water';
 
-  const oceanLevel = hasWaterSea
-    ? subtype === 'ocean_world'
-      ? 0.92
-      : clamp(Math.max(0.32, physics.esi * 0.76))
+  const oceanLevel = isSupercritical
+    ? clamp(randRange(rng, 0.72, 0.96))
     : hasExoticSurfaceSea
-      ? clamp(randRange(rng, 0.42, 0.74))
-      : solid && subtype === 'ice_moon' && t >= 84 && t <= 118 && pressure >= 0.5
-        ? 0.36 // Titan-like hydrocarbon seas even when sterile
-        : 0;
+      ? clamp(randRange(rng, 0.48, 0.82))
+      : hasWaterSea
+        ? subtype === 'ocean_world'
+          ? 0.92
+          : clamp(Math.max(0.34, physics.esi * 0.76))
+        : solid && subtype === 'ice_moon' && t >= 84 && t <= 118 && pressure >= 0.5
+          ? 0.36
+          : 0;
 
-  const lavaLevel = solid ? clamp((t - 830) / 700) : 0;
+  const lavaLevel = solid && !isSupercritical ? clamp((t - 830) / 700) : 0;
   const iceLevel = solid || small ? clamp((265 - t) / 100) : 0;
 
   // Choose SpaceEngineG geological biome style
   let biomeStyle: PlanetBiomeStyle = 'barren';
   if (solid) {
-    if (subtype === 'lava_world' || lavaLevel > 0.35) biomeStyle = 'lava';
+    if (isSupercritical || hasExoticSurfaceSea) biomeStyle = 'exotic_sea';
+    else if (subtype === 'lava_world' || lavaLevel > 0.35) biomeStyle = 'lava';
     else if (subtype === 'eyeball_planet') biomeStyle = 'eyeball';
-    else if (hasExoticSurfaceSea || (subtype === 'ice_moon' && t >= 84 && t <= 118 && pressure >= 0.5))
-      biomeStyle = 'exotic_sea';
     else if (subtype === 'ice_moon' || (iceLevel > 0.68 && oceanLevel < 0.25)) biomeStyle = 'ice';
     else if (oceanLevel > 0.25 || subtype === 'temperate_terrestrial' || subtype === 'ocean_world')
       biomeStyle = 'temperate';
@@ -406,42 +420,54 @@ export function computeVisualParams(
 
   const atmoBase: RGB = stellar
     ? primary
-    : biosphere.hasLife && solventMeta.atmoTint && !gas
+    : solventMeta.atmoTint && !gas
       ? paint(solventMeta.atmoTint)
       : paint(d.baseAtmo);
 
   const cloudColor: RGB =
-    biosphere.solvent === 'sulfuric_cloud' || (solid && pressure > 20 && t > 420)
-      ? [0.96, 0.85, 0.56]
-      : biosphere.solvent === 'liquid_methane' || (subtype === 'ice_moon' && pressure > 0.5)
-        ? [0.92, 0.72, 0.42]
-        : biosphere.solvent === 'liquid_co2'
-          ? [0.88, 0.96, 0.93]
-          : biosphere.solvent === 'liquid_nitrogen'
-            ? [0.85, 0.90, 1.0]
-            : [0.96, 0.97, 1.0];
+    isSupercritical
+      ? [0.74, 0.96, 0.92]
+      : effSolvent === 'sulfuric_cloud' || (solid && pressure > 20 && t > 420)
+        ? [0.96, 0.85, 0.56]
+        : effSolvent === 'liquid_methane' || (subtype === 'ice_moon' && pressure > 0.5)
+          ? [0.92, 0.72, 0.42]
+          : effSolvent === 'liquid_ammonia'
+            ? [0.84, 0.88, 1.0]
+            : effSolvent === 'liquid_co2'
+              ? [0.88, 0.96, 0.93]
+              : effSolvent === 'liquid_nitrogen'
+                ? [0.85, 0.90, 1.0]
+                : [0.96, 0.97, 1.0];
 
   const biosphereCoverage = biosphere.hasLife
-    ? [0, 0.24, 0.48, 0.76, 0.84, 0.9][biosphere.complexityLevel]
+    ? [0, 0.24, 0.48, 0.76, 0.84, 0.90, 0.96][biosphere.complexityLevel]
     : 0;
 
   let nightGlowMode: NightGlowMode = 'none';
   let nightGlowColor: RGB = [1.0, 0.78, 0.42];
   let nightGlowIntensity = 0;
 
-  if (biosphere.hasCityLights) {
+  if (biosphere.complexity === 'transcendent' && biosphere.solvent !== 'stellar_megastructure') {
+    nightGlowMode = 'ecumenopolis';
+    nightGlowColor = [0.28, 0.96, 1.0];
+    nightGlowIntensity = 1.4;
+  } else if (biosphere.hasCityLights) {
     nightGlowMode = 'cities';
     nightGlowColor = biosphere.biolumColor ?? [1.0, 0.78, 0.42];
     nightGlowIntensity = 1.15;
   } else if (biosphere.hasLife && biosphere.complexityLevel >= 2) {
     nightGlowMode = 'biolum';
     nightGlowColor = biosphere.biolumColor ?? [0.18, 0.92, 0.78];
-    nightGlowIntensity = biosphere.complexityLevel >= 3 ? 0.85 : 0.48;
+    nightGlowIntensity = biosphere.complexityLevel >= 3 ? 0.88 : 0.5;
   } else if (lavaLevel > 0.12) {
     nightGlowMode = 'lava_vents';
     nightGlowColor = [1.0, 0.36, 0.06];
     nightGlowIntensity = clamp(lavaLevel * 1.1, 0, 1.2);
   }
+
+  const dysonSwarmIntensity =
+    biosphere.solvent === 'stellar_megastructure' ? clamp(biosphere.dysonCoverage ?? 0.6, 0.25, 1.0) : 0;
+  const supercriticalSheen = isSupercritical ? clamp(0.75 + randRange(rng, 0.05, 0.25)) : 0;
 
   // Polar aurora curtains on magnetized worlds with atmospheres
   const magScore = log10(1 + physics.magneticFieldTesla / 1e-5);
@@ -509,7 +535,9 @@ export function computeVisualParams(
     auroraIntensity,
     auroraColor,
     iceLineaeStrength,
-    rayleighStrength,
+    rayleighStrength: isSupercritical ? Math.max(1.35, rayleighStrength) : rayleighStrength,
+    dysonSwarmIntensity,
+    supercriticalSheen,
     ...(solarTex
       ? {
           surfaceTextureKey: solarTex.surface,
@@ -677,6 +705,14 @@ export function generateBodyFromIdentity(params: BodyIdentity & { customName?: s
     peakPowerWatts: real?.peakPowerWatts,
   });
   const visual = computeVisualParams(physics, d.id, hi, lo, real?.visualOverrides, anomalies, biosphere, real?.catalogId);
+  const candidateSolvent = inferCandidateSolvent(
+    d.category,
+    d.id,
+    physics,
+    randFloat(createRng(hi ^ 0x5b105f37, lo, 0x71fe)),
+    isReal,
+    real?.catalogId,
+  );
   const atmosphereDetail = generateAtmosphereDetail({
     seedHi: hi,
     seedLo: lo,
@@ -684,6 +720,7 @@ export function generateBodyFromIdentity(params: BodyIdentity & { customName?: s
     subtype: d.id,
     physics,
     biosphere,
+    candidateSolvent,
     isReal,
     realCatalogId: real?.catalogId,
   });
@@ -694,11 +731,12 @@ export function generateBodyFromIdentity(params: BodyIdentity & { customName?: s
     subtype: d.id,
     physics,
     biosphere,
+    candidateSolvent,
     oceanLevelVisual: visual.oceanLevel,
     isReal,
     realCatalogId: real?.catalogId,
   });
-  const companions = generateCompanionSystem({
+  const baseCompanions = generateCompanionSystem({
     seedHi: hi,
     seedLo: lo,
     category: d.category,
@@ -707,6 +745,16 @@ export function generateBodyFromIdentity(params: BodyIdentity & { customName?: s
     isReal,
     realCatalogId: real?.catalogId,
   });
+  const companions =
+    biosphere.solvent === 'stellar_megastructure'
+      ? {
+          ...baseCompanions,
+          note: tx(
+            `原行星系物质已改建为戴森云光能采集阵列（恒星遮蔽率 ${Math.round((biosphere.dysonCoverage ?? 0.5) * 100)}%）`,
+            `Former planetary mass converted into a Dyson Swarm megastructure (${Math.round((biosphere.dysonCoverage ?? 0.5) * 100)}% stellar capture)`,
+          ),
+        }
+      : baseCompanions;
   return {
     uid: (real ? 'R' : 'P') + '-' + hex + '-' + i,
     idHex: hex,

@@ -9,7 +9,7 @@ const tx = (zh: string, en: string): LocalizedText => ({ zh, en });
 
 export const LIFE_COMPLEXITY_LABELS: Record<
   LifeComplexity,
-  { name: LocalizedText; short: LocalizedText; color: string; level: 0 | 1 | 2 | 3 | 4 | 5 }
+  { name: LocalizedText; short: LocalizedText; color: string; level: 0 | 1 | 2 | 3 | 4 | 5 | 6 }
 > = {
   none: {
     name: tx('无生命迹象', 'Sterile'),
@@ -47,6 +47,12 @@ export const LIFE_COMPLEXITY_LABELS: Record<
     color: '#f472b6',
     level: 5,
   },
+  transcendent: {
+    name: tx('L6 · 超越级恒星/星际文明', 'L6 · Transcendent Megaciv'),
+    short: tx('超越文明', 'Transcendent'),
+    color: '#22d3ee',
+    level: 6,
+  },
 };
 
 export const SOLVENT_LABELS: Record<
@@ -79,6 +85,13 @@ export const SOLVENT_LABELS: Record<
     shallowColor: [0.14, 0.36, 0.48],
     atmoTint: [0.55, 0.80, 0.96],
   },
+  liquid_ammonia: {
+    name: tx('液态氨地表海', 'Liquid Ammonia Ocean'),
+    formula: 'NH₃',
+    oceanColor: [0.04, 0.06, 0.26],
+    shallowColor: [0.18, 0.28, 0.62],
+    atmoTint: [0.54, 0.66, 1.0],
+  },
   liquid_methane: {
     name: tx('液态甲烷/乙烷海', 'Liquid Methane–Ethane Sea'),
     formula: 'CH₄/C₂H₆',
@@ -87,8 +100,8 @@ export const SOLVENT_LABELS: Record<
     atmoTint: [0.92, 0.60, 0.24],
   },
   liquid_co2: {
-    name: tx('液态/超临界 CO₂ 海', 'Liquid / Supercritical CO₂ Sea'),
-    formula: 'scCO₂',
+    name: tx('液态二氧化碳海', 'Liquid CO₂ Ocean'),
+    formula: 'CO₂(l)',
     oceanColor: [0.045, 0.145, 0.14],
     shallowColor: [0.18, 0.42, 0.36],
     atmoTint: [0.68, 0.86, 0.78],
@@ -99,6 +112,13 @@ export const SOLVENT_LABELS: Record<
     oceanColor: [0.07, 0.10, 0.22],
     shallowColor: [0.28, 0.36, 0.62],
     atmoTint: [0.62, 0.74, 0.98],
+  },
+  supercritical_ocean: {
+    name: tx('超临界流体海洋', 'Supercritical Fluid Ocean'),
+    formula: 'scH₂O/scCO₂',
+    oceanColor: [0.05, 0.24, 0.28],
+    shallowColor: [0.28, 0.72, 0.64],
+    atmoTint: [0.42, 0.92, 0.85],
   },
   sulfuric_cloud: {
     name: tx('高空硫酸云气溶胶', 'Sulfuric Acid Cloud Deck'),
@@ -131,6 +151,13 @@ export const SOLVENT_LABELS: Record<
     oceanColor: [0.42, 0.10, 0.02],
     shallowColor: [0.92, 0.38, 0.06],
     atmoTint: [0.95, 0.42, 0.18],
+  },
+  stellar_megastructure: {
+    name: tx('戴森云/恒星级巨构生态', 'Dyson Swarm / Stellar Megastructure'),
+    formula: 'Type II+',
+    oceanColor: [0.10, 0.24, 0.42],
+    shallowColor: [0.35, 0.82, 1.0],
+    atmoTint: [0.35, 0.88, 1.0],
   },
 };
 
@@ -186,13 +213,19 @@ export const BIOCHEMISTRY_LABELS: Record<
     floraPalette: [0.22, 0.65, 0.85],
     biolum: [0.35, 0.92, 1.0],
   },
+  photonic_computronium: {
+    name: tx('光子计算物质 / 量子态意识', 'Photonic Computronium / Quantum Mind'),
+    short: tx('光子计算态', 'Computronium'),
+    floraPalette: [0.18, 0.82, 0.95],
+    biolum: [0.28, 0.96, 1.0],
+  },
 };
 
 export interface NicheTemplate {
   solvent: SolventType;
   biochemistries: readonly BiochemistryType[];
   templates: Record<
-    Exclude<LifeComplexity, 'none'>,
+    Exclude<LifeComplexity, 'none' | 'transcendent'>,
     Array<{
       archetype: LocalizedText;
       ecology: LocalizedText;
@@ -201,6 +234,78 @@ export interface NicheTemplate {
     }>
   >;
 }
+
+export const TRANSCENDENT_L6_PLANETARY: ReadonlyArray<{
+  archetype: LocalizedText;
+  ecology: LocalizedText;
+  biosignature: LocalizedText;
+}> = [
+  {
+    archetype: tx('行星级计算物质生态圈（主脑星）', 'Planetary Computronium Ecumenopolis'),
+    ecology: tx(
+      '整颗行星的地壳已被转化为多层量子计算晶格，夜半球闪烁着覆盖大洲的青金几何算力光网，原住民早已超越肉体桎梏。',
+      'The entire planetary crust has been re-engineered into layered quantum computronium, glowing in continent-wide cyan-gold geometric webs on the night side.',
+    ),
+    biosignature: tx('行星尺度相干光晶格辐射 + 极低熵热排放 + 同步轨道光环', 'Planet-scale coherent lattice glow + ultra-low-entropy IR + orbital ring'),
+  },
+  {
+    archetype: tx('零点能星门中枢文明', 'Zero-Point Interstellar Nexus'),
+    ecology: tx(
+      '古老的星际文明将这颗星球改造成跨旋臂虫洞航标，赤道上空悬停着优雅反光的环星巨构，亿万意识在光速网络中实时共鸣。',
+      'An ancient interstellar culture reshaped this world into a galactic transit beacon ringed by delicate mirror-arrays and light-speed consciousness nets.',
+    ),
+    biosignature: tx('非自然引力波脉冲调制 + 轨道反物质推进尾迹', 'Modulated gravitational-wave pulses + antimatter orbital trails'),
+  },
+  {
+    archetype: tx('超流体量子海洋集体意识', 'Superfluid Quantum-Ocean Overmind'),
+    ecology: tx(
+      '整个星球的海洋与大气融合成一座宏大的室温量子纠缠网络，单次「呼吸」即可模拟整座星系百万年的演化。',
+      'The entire ocean and atmosphere operate as a planet-wide coherent quantum substrate capable of simulating galaxies in a single tide.',
+    ),
+    biosignature: tx('全球同步窄带中微子脉冲 + 夜面极光级神经光浪', 'Global synchronized neutrino pulses + aurora-bright neural light waves'),
+  },
+];
+
+export const DYSON_SWARM_L6_TEMPLATES: ReadonlyArray<{
+  archetype: LocalizedText;
+  ecology: LocalizedText;
+  biosignature: LocalizedText;
+  isBlackHole?: boolean;
+}> = [
+  {
+    archetype: tx('戴森云恒星文明 · 光能采集矩阵', 'Dyson Swarm Stellar Civilization'),
+    ecology: tx(
+      '数以百万计的轨道集光镜与生态环带正以多倾角轨道紧密包裹这颗恒星，高效截获恒星辐射并转化为跨越数十光年的星际能量束。',
+      'Millions of inclined collector mirrors and habitat rings tightly orbit this star, harvesting a vast fraction of its luminosity for interstellar power beams.',
+    ),
+    biosignature: tx('非周期性 22–65% 恒星光变掩食 + 300 K 强烈中红外废热超额', 'Aperiodic 22–65% transit dimming + intense 300 K mid-IR waste-heat excess'),
+  },
+  {
+    archetype: tx('套娃脑恒星超级计算机 (Matrioshka Brain)', 'Matrioshka Brain Stellar Supercomputer'),
+    ecology: tx(
+      '多层嵌套的戴森计算壳层逐级吸收恒星光能：内层驱动高能算力，外层利用内层废热供养亿万虚拟宇宙，一颗恒星即是一座神级思辨殿堂。',
+      'Concentric Dyson computronium shells cascade stellar luminosity from hot inner logic rings down to cool outer virtual realities.',
+    ),
+    biosignature: tx('多温阶梯式红外黑体谱 + 高能激光中继网格', 'Multi-temperature cascaded IR blackbody + coherent laser relay mesh'),
+  },
+  {
+    archetype: tx('什卡多夫恒星引擎 · 迁徙母星', 'Shkadov Stellar Engine · Migrating Star'),
+    ecology: tx(
+      '巨型反光巨构阵列将恒星自身的光压偏折为推力，带着整个行星系以百万年为尺度主动驶离超新星危险区，横渡银河旋臂。',
+      'An asymmetric Dyson mirror-array reflects starlight into net thrust, steering the entire solar system across galactic spiral arms.',
+    ),
+    biosignature: tx('单侧恒星辐射压不对称 + 非自然本动加速度', 'Asymmetric radiation-pressure profile + anomalous proper acceleration'),
+  },
+  {
+    archetype: tx('彭罗斯黑洞吸积戴森文明', 'Penrose Black-Hole Accretion Civilization'),
+    ecology: tx(
+      '在宇宙热寂前的终极能量绿洲，超越级文明于黑洞能层外缘架设了多轨道反射镜云，通过彭罗斯过程与吸积盘榨取接近光速质能极限的永恒能源。',
+      'At the ultimate power oasis of the cosmos, a Type II.8+ civilization rings the ergosphere with Penrose harvesting mirrors.',
+    ),
+    biosignature: tx('能层边缘相干超辐射提取信号 + 规整吸积轨道巨构', 'Ergosphere superradiance extraction + geometric accretion megastructure'),
+    isBlackHole: true,
+  },
+];
 
 export const BIOSPHERE_TEMPLATES: Record<Exclude<SolventType, 'none'>, NicheTemplate> = {
   liquid_water: {
@@ -813,6 +918,164 @@ export const BIOSPHERE_TEMPLATES: Record<Exclude<SolventType, 'none'>, NicheTemp
             'They harnessed the entire molten planet as a stellar foundry, firing starship keels into orbit via magma-powered mass drivers.',
           ),
           biosignature: tx('轨道电磁投射闪光 + 极高密度人工金属星环', 'Orbital mass-driver flashes + artificial metallic ring'),
+        },
+      ],
+    },
+  },
+
+  liquid_ammonia: {
+    solvent: 'liquid_ammonia',
+    biochemistries: ['boron_nitrogen', 'carbon_cryo_azotosome'],
+    templates: {
+      unicellular: [
+        {
+          archetype: tx('液氨深蓝胺基菌群', 'Liquid-Ammonia Amine Microbes'),
+          ecology: tx(
+            '在 -55°C 的宝蓝色液氨浅海中，以氨基键替代羟基的微生物在冰封大陆架上编织出紫蓝色薄膜。',
+            'In -55°C cobalt-blue liquid ammonia seas, amine-bonded microbes weave indigo biofilms across frosty shelves.',
+          ),
+          biosignature: tx('NH₃/N₂ 异常化学循环 + 紫蓝生物反照峰', 'NH₃/N₂ disequilibrium + indigo pigment reflectance'),
+        },
+      ],
+      multicellular: [
+        {
+          archetype: tx('氨海羽状珊瑚塔', 'Ammonia-Sea Plume Corals'),
+          ecology: tx(
+            '低密度的液氨海洋让硼氮聚合物骨骼长出十余米高的半透明羽状晶塔，随寒风掀起靛青色浪花。',
+            'Buoyant boron-nitrogen plume towers rise ten meters above liquid-ammonia reefs under frigid indigo surf.',
+          ),
+          biosignature: tx('海岸带手性硼氮聚合物富集', 'Chiral boron-nitrogen polymer enrichment along ammonia coasts'),
+          floraOverride: [0.32, 0.24, 0.64],
+        },
+      ],
+      macroscopic: [
+        {
+          archetype: tx('靛海跃空寒鲸与霜翼群', 'Indigo-Sea Cryo-Whales & Frost-Wings'),
+          ecology: tx(
+            '在浓密氮氨大气与靛蓝色液氨大洋间，温差驱动的巨型滤食寒鲸与翼展数米的霜翼群共享广袤寒带生物圈。',
+            'Giant cryo-whales breach cobalt liquid-ammonia waves beneath gliding frost-wings across a chilly nitrogen sky.',
+          ),
+          biosignature: tx('液氨海表周期性紫红生物荧光带', 'Periodic magenta-violet bioluminescence across ammonia seas'),
+        },
+      ],
+      sapient: [
+        {
+          archetype: tx('冰帆氨海编年者', 'Ice-Sail Ammonia Navigators'),
+          ecology: tx(
+            '以固态水冰雕琢巨舰、借液氨洋流纵横四海的原生智慧族群，用低温金属鸣钟传递跨洋讯息。',
+            'Native sapients sail ships carved from rock-hard water ice across liquid-ammonia oceans, signaling with resonant cryo-bells.',
+          ),
+          biosignature: tx('水冰港口几何堤坝与早期胺基冶金微痕', 'Water-ice harbor masonry & early amine-metallurgy traces'),
+        },
+      ],
+      technological: [
+        {
+          archetype: tx('液氨冷核轨道联邦', 'Cryo-Ammonia Orbital Commonwealth'),
+          ecology: tx(
+            '坐拥丰富氮氨化学燃料的科技文明，用近乎零污染的氢氮推进器点亮了寒带夜空下的紫金色巨港。',
+            'Powered by abundant ammonia-hydrogen fuel chemistry, their violet-gold megacities shimmer along frigid night coasts.',
+          ),
+          biosignature: tx('夜面紫金人造城市网 + 轨道水冰船坞', 'Violet-gold night city grids + orbital water-ice drydocks'),
+        },
+      ],
+    },
+  },
+
+  supercritical_ocean: {
+    solvent: 'supercritical_ocean',
+    biochemistries: ['silicon_siloxane', 'carbon_water', 'iron_sulfur_chemo'],
+    templates: {
+      unicellular: [
+        {
+          archetype: tx('超临界胶束压力微球', 'Supercritical Micelle Extremophiles'),
+          ecology: tx(
+            '在 180 倍大气压、390°C 的超临界流体海洋中，没有液面也没有气泡——耐高压硅氧胶束微生物在零表面张力的迷雾海水中肆意扩散。',
+            'At 180 atm and 390°C, sea blurs into sky with zero surface tension; hyperbaric siloxane micelles bloom throughout the glowing supercritical continuum.',
+          ),
+          biosignature: tx('超临界边界异常有机胶束散射 + 荧光翠绿雾层', 'Anomalous micelle scattering + opalescent emerald haze'),
+        },
+      ],
+      multicellular: [
+        {
+          archetype: tx('零黏度虹彩流体绸带群', 'Zero-Viscosity Opalescent Ribbon Colonies'),
+          ecology: tx(
+            '超临界流体兼具液体高溶解力与气体低阻力，数百米长的半透明虹彩生物绸带如烟似纱般悬浮在浓密高压介质中。',
+            'Exploiting supercritical fluid’s liquid density and gas-like viscosity, hundred-meter iridescent ribbon colonies drift effortlessly between deep sea and high sky.',
+          ),
+          biosignature: tx('全大气-海洋连续相生物折射率起伏', 'Bio-induced refractive shimmer across the fluid-sky continuum'),
+          floraOverride: [0.16, 0.56, 0.52],
+        },
+      ],
+      macroscopic: [
+        {
+          archetype: tx('跨相态无界巨鳐（海空一体生态）', 'Trans-Critical Sky-Sea Leviathans'),
+          ecology: tx(
+            '在这颗没有海岸线也没有海平面的星球上，流线型硅碳巨兽从百公里深的超临界高压洋底一路直冲云霄，一生都在无边界的虹彩流体中翱翔。',
+            'On a world without a sea surface, streamlined silicon-carbon leviathans glide seamlessly from 100 km-deep supercritical abysses straight into the upper haze.',
+          ),
+          biosignature: tx('全球虹彩流体层大规模荧光涡流与高压声波合唱', 'Global bioluminescent fluid vortices & barometric choruses'),
+        },
+      ],
+      sapient: [
+        {
+          archetype: tx('压力梯度声光智者', 'Barometric Luminance Sapients'),
+          ecology: tx(
+            '栖居于超临界密度分层带中的智慧族群，以精准调节体内压电晶体折射率来发出彩虹光语，在无界流体中编织悬浮珊瑚议会。',
+            'Living suspended in density-stratified supercritical strata, sapients speak in shifting iridescent refraction waves around floating coral-crystal halls.',
+          ),
+          biosignature: tx('中层流体带非随机相干虹彩光脉冲', 'Coherent structured iridescent light pulses in mid-fluid strata'),
+        },
+      ],
+      technological: [
+        {
+          archetype: tx('超临界涡轮星港文明', 'Supercritical-Turbine Starport Civilization'),
+          ecology: tx(
+            '天然超临界海洋本身就是效率惊人的布雷顿热机，他们仅凭深海-高空压力梯度便驱动了悬浮于虹彩雾海之上的翡翠光网巨城。',
+            'The supercritical ocean itself acts as an immense Brayton-cycle engine, powering emerald-lit floating metropolises suspended in opalescent mist.',
+          ),
+          biosignature: tx('超临界雾顶翡翠金光网 + 轨道流体提纯塔', 'Emerald-gold light webs above opalescent mist + orbital siphons'),
+        },
+      ],
+    },
+  },
+
+  stellar_megastructure: {
+    solvent: 'stellar_megastructure',
+    biochemistries: ['photonic_computronium', 'synthetic_postbio'],
+    templates: {
+      unicellular: [
+        {
+          archetype: tx('日冕自复制纳米尘埃', 'Coronal Self-Replicating Nanodust'),
+          ecology: tx('微米级耐热反射尘埃在恒星外轨自我复制。', 'Micron-scale refractory dust self-replicates in stellar orbit.'),
+          biosignature: tx('异常红外尘埃带', 'Anomalous IR dust belt'),
+        },
+      ],
+      multicellular: [
+        {
+          archetype: tx('轨道光帆菌簇', 'Orbital Solar-Sail Clusters'),
+          ecology: tx('联结成网的光帆采集单元环绕恒星缓缓舒展。', 'Linked solar-sail collector webs unfurl around the star.'),
+          biosignature: tx('非自然光变曲线', 'Artificial transit signature'),
+        },
+      ],
+      macroscopic: [
+        {
+          archetype: tx('恒星级光能收集环', 'Stellar Collector Rings'),
+          ecology: tx('初具规模的戴森环带正在恒星赤道面上合拢。', 'Nascent Dyson collector rings are closing around the stellar equator.'),
+          biosignature: tx('周期性矩形掩食', 'Periodic rectangular transits'),
+        },
+      ],
+      sapient: [
+        {
+          archetype: tx('戴森施工舰队', 'Dyson Construction Armada'),
+          ecology: tx('智慧文明拆解了内行星，正在恒星周遭建造宏伟的戴森云。', 'A starfaring species dismantled inner worlds to erect a Dyson Swarm.'),
+          biosignature: tx('金属蒸气羽流 + 几何轨道环', 'Metallic vapor plumes + geometric orbital rings'),
+        },
+      ],
+      technological: [
+        {
+          archetype: tx('戴森云初期恒星文明', 'Proto-Dyson Stellar Civilization'),
+          ecology: tx('数十万座太阳能收集站与轨道栖息地环绕恒星运转。', 'Hundreds of thousands of solar collectors and habitats orbit the star.'),
+          biosignature: tx('显著中红外废热超额 + 窄带光通信', 'Strong mid-IR waste heat + narrowband optical comms'),
         },
       ],
     },

@@ -102,13 +102,12 @@ export const PACK_CATALOG: Record<PackId, PackDefinition> = {
     ['黄金宜居与奇异生命包', 'Exotic Biosphere Survey'],
     ['多元溶剂与生命谱系', 'Exotic solvents & life'],
     [
-      '巡查类地海洋、甲烷海、冰卫星与云带世界，高概率发现碳基/硅基/液氮/气态云层等多元生命与科技文明。',
-      'Survey ocean worlds, methane seas, ice moons and cloud decks with high sensitivity to exotic life and civilizations.',
+      '高频观测水世界、液态甲烷/液氨/液态CO₂/液氮海洋与超临界流体海，涵盖 L1–L6 多元奇异生命与超越级文明。',
+      'High-sensitivity survey for water, methane, ammonia, liquid CO₂/N₂ & supercritical oceans hosting L1–L6 exotic life.',
     ],
     {
       allowedSubtypes: [
         ...habitable,
-        'desert_planet',
         'carbon_diamond_planet',
         'sub_neptune',
         'jovian_giant',

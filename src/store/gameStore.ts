@@ -220,6 +220,8 @@ function computeTrophyValues(state: PersistedSave): Record<string, number> {
   const lifeSolvents = new Set<string>();
   const nonCarbonUids = new Set<string>();
   const contactUids = new Set<string>();
+  const supercriticalUids = new Set<string>();
+  const dysonOrL6Uids = new Set<string>();
   let starCount = 0;
   let bhCount = 0;
 
@@ -234,12 +236,18 @@ function computeTrophyValues(state: PersistedSave): Record<string, number> {
     }
     if (c.category === 'star') starCount++;
     if (c.category === 'black_hole') bhCount++;
+    if (c.solvent === 'supercritical_ocean') supercriticalUids.add(c.uid);
+    if (c.hasDysonSwarm || c.lifeComplexity === 'transcendent') dysonOrL6Uids.add(c.uid);
     if (c.lifeComplexity && c.lifeComplexity !== 'none') {
       if (c.solvent && c.solvent !== 'none') lifeSolvents.add(c.solvent);
       if (c.biochemistry && c.biochemistry !== 'none' && c.biochemistry !== 'carbon_water') {
         nonCarbonUids.add(c.uid);
       }
-      if (c.lifeComplexity === 'sapient' || c.lifeComplexity === 'technological') {
+      if (
+        c.lifeComplexity === 'sapient' ||
+        c.lifeComplexity === 'technological' ||
+        c.lifeComplexity === 'transcendent'
+      ) {
         contactUids.add(c.uid);
       }
     }
@@ -268,6 +276,8 @@ function computeTrophyValues(state: PersistedSave): Record<string, number> {
     xenobiologist: lifeSolvents.size,
     non_carbon: nonCarbonUids.size,
     first_contact: contactUids.size,
+    supercritical_diver: supercriticalUids.size,
+    dyson_architect: dysonOrL6Uids.size,
   };
 }
 
@@ -332,8 +342,11 @@ function bodyToCompact(body: CelestialBody, source: CompactCardRecord['source'],
     source,
     customName,
     lifeComplexity: body.biosphere.complexity,
-    solvent: body.biosphere.solvent,
+    solvent: body.oceanDetail.hasOcean && !body.biosphere.hasLife && body.visual.supercriticalSheen > 0.2
+      ? 'supercritical_ocean'
+      : body.biosphere.solvent,
     biochemistry: body.biosphere.biochemistry,
+    hasDysonSwarm: body.visual.dysonSwarmIntensity > 0.05,
   };
 }
 

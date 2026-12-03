@@ -14,7 +14,7 @@ import type { CelestialCategory, Rarity } from '../types/celestial';
 import { RARITY_ORDER } from '../types/celestial';
 import { CATEGORY_LABELS, RARITY_COLORS, UI_STRINGS, pickText } from '../i18n';
 import { SUBTYPE_MAP } from '../data/taxonomy';
-import { LIFE_COMPLEXITY_LABELS } from '../data/biosphere';
+import { LIFE_COMPLEXITY_LABELS, SOLVENT_LABELS } from '../data/biosphere';
 import { REAL_CATALOG } from '../data/realCatalog';
 import { useGameStore } from '../store/gameStore';
 import { CelestialThumb } from './CelestialThumb';
@@ -77,10 +77,15 @@ export const Collection: React.FC = () => {
       }
       if (q) {
         const body = reconstructBody(c);
+        const solv = SOLVENT_LABELS[body.biosphere.solvent];
         const hay = `${body.name.zh} ${body.name.en} ${body.designation} ${
           SUBTYPE_MAP[c.subtype].name.zh
         } ${SUBTYPE_MAP[c.subtype].name.en} ${body.biosphere.archetypeName.zh} ${
           body.biosphere.archetypeName.en
+        } ${body.oceanDetail.summary.zh} ${body.oceanDetail.summary.en} ${solv.name.zh} ${solv.name.en} ${
+          body.visual.dysonSwarmIntensity > 0.05 ? '戴森云 dyson' : ''
+        } ${body.visual.supercriticalSheen > 0.05 ? '超临界 supercritical' : ''} L${
+          body.biosphere.complexityLevel
         }`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
@@ -430,6 +435,11 @@ export const Collection: React.FC = () => {
                       {body.rarity}
                     </span>
                     <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
+                      {body.visual.dysonSwarmIntensity > 0.05 && (
+                        <span className="font-mono-sci text-[9px] font-bold px-1.5 py-0.5 rounded bg-cyan-400/90 text-slate-950">
+                          ☀
+                        </span>
+                      )}
                       {body.biosphere.hasLife && (
                         <span
                           className="font-mono-sci text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/75 border flex items-center gap-0.5"
@@ -453,6 +463,18 @@ export const Collection: React.FC = () => {
                         </span>
                       )}
                     </div>
+                    {body.visual.supercriticalSheen > 0.05 ? (
+                      <span className="absolute bottom-1.5 left-1.5 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-fuchsia-500/35 text-fuchsia-100 border border-cyan-300/45 backdrop-blur-sm">
+                        ◈ {lang === 'zh' ? '超临界海' : 'Supercritical'}
+                      </span>
+                    ) : body.oceanDetail.hasOcean &&
+                      !body.oceanDetail.isSubsurface &&
+                      body.oceanDetail.composition[0] &&
+                      body.oceanDetail.composition[0].formula !== 'H₂O' ? (
+                      <span className="absolute bottom-1.5 left-1.5 font-mono-sci text-[9px] font-semibold px-1.5 py-0.5 rounded bg-black/70 text-teal-200 border border-teal-400/40 backdrop-blur-sm">
+                        {body.oceanDetail.composition[0].formula} {lang === 'zh' ? '海' : 'Sea'}
+                      </span>
+                    ) : null}
                   </div>
                   <div className="p-2.5 flex-1 flex flex-col justify-between">
                     <div className="text-xs font-bold text-white truncate">
