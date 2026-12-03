@@ -72,7 +72,7 @@ export const LiveCelestialCanvas: React.FC<LiveCelestialCanvasProps> = ({
       const o = orbitRef.current;
       if (!o.dragging && (Math.abs(o.velYaw) > 0.0002 || Math.abs(o.velPitch) > 0.0002)) {
         o.yaw += o.velYaw;
-        o.pitch = Math.max(-1.53, Math.min(1.53, o.pitch + o.velPitch));
+        o.pitch += o.velPitch;
         o.velYaw *= 0.91;
         o.velPitch *= 0.91;
       }
@@ -119,11 +119,10 @@ export const LiveCelestialCanvas: React.FC<LiveCelestialCanvasProps> = ({
     const dy = e.clientY - orbitRef.current.lastY;
     orbitRef.current.lastX = e.clientX;
     orbitRef.current.lastY = e.clientY;
-    // Free 3D spherical orbit: horizontal drags orbit 360°, vertical drags climb right over North & South poles (±87.6°)
     const dYaw = -dx * 0.0115;
     const dPitch = dy * 0.0115;
     orbitRef.current.yaw += dYaw;
-    orbitRef.current.pitch = Math.max(-1.53, Math.min(1.53, orbitRef.current.pitch + dPitch));
+    orbitRef.current.pitch += dPitch;
     orbitRef.current.velYaw = dYaw * 0.45;
     orbitRef.current.velPitch = dPitch * 0.45;
   };

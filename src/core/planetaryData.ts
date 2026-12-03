@@ -1,4 +1,5 @@
 import type {
+  AnomalyTag,
   AtmosphereDetail,
   BiosphereProfile,
   CelestialCategory,
@@ -7,12 +8,138 @@ import type {
   CompanionSystem,
   LocalizedText,
   OceanDetail,
+  OrbitalDetail,
   PhysicsData,
   RingStyle,
 } from '../types/celestial';
-import { clamp, createRng, randFloat, randInt, randRange } from './prng';
+import { AU_KM, CATALOG_MOONS, CATALOG_ORBITS, DAYS_PER_YEAR } from '../data/orbits';
+import { clamp, createRng, pickOne, randFloat, randInt, randRange } from './prng';
 
 const tx = (zh: string, en: string): LocalizedText => ({ zh, en });
+
+const sameText = (value: string) => tx(value, value);
+const GRAVITATIONAL_CONSTANT = 6.67430e-11;
+const solarHost = tx('太阳 · G2V 黄矮星', 'Sun · G2V yellow dwarf');
+const localArm = tx('银河猎户旋臂', 'Milky Way · Orion Arm');
+const hosts = [
+  { name: tx('M3V 红矮星', 'M3V red dwarf'), mass: 0.36, luminosity: 0.016, tempK: 3400 },
+  { name: tx('K5V 橙矮星', 'K5V orange dwarf'), mass: 0.70, luminosity: 0.17, tempK: 4400 },
+  { name: tx('G2V 黄矮星', 'G2V yellow dwarf'), mass: 1, luminosity: 1, tempK: 5772 },
+  { name: tx('F5V 黄白星', 'F5V yellow-white star'), mass: 1.33, luminosity: 3.1, tempK: 6500 },
+  { name: tx('A5V 白色主序星', 'A5V white star'), mass: 1.86, luminosity: 9, tempK: 8200 },
+];
+const auNumber = (au: number) => au < 0.01 ? String(Number(au.toPrecision(3))) : au.toFixed(au < 0.2 ? 3 : 2);
+const kmNumber = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+
+function periodDisplay(days: number): LocalizedText {
+  if (days < 1) {
+    const hours = Number((days * 24).toPrecision(3));
+    return tx(hours + ' 小时', hours + ' hr');
+  }
+  if (days >= 2 * DAYS_PER_YEAR) {
+    const years = Number((days / DAYS_PER_YEAR).toFixed(2));
+    return tx(years + ' 年', years + ' yr');
+  }
+  const value = Number(days.toFixed(2));
+  return tx(value + ' 天', value + ' d');
+}
+
+function irradiationZone(relativeAu: number) {
+  if (relativeAu < 0.5) return tx('炽热近轨', 'Scorching inner orbit');
+  if (relativeAu < 0.95) return tx('宜居带内侧', 'Interior to habitable zone');
+  if (relativeAu <= 1.67) return tx('宜居带内', 'Within habitable zone');
+  if (relativeAu >= 2.7) return tx('雪线之外', 'Beyond the snow line');
+  return tx('宜居带外侧', 'Exterior to habitable zone');
+}
+
+function seasons(deg: number) {
+  if (deg >= 60 && deg <= 120) return tx('侧躺极昼夜', 'Sideways polar seasons');
+  if (deg > 90) return tx('逆向自转', 'Retrograde spin');
+  if (deg < 10) return tx('季节温差微弱', 'Mild seasons');
+  return tx('四季分明', 'Distinct seasons');
+}
+
+export function generateOrbitalDetail(params: {
+  seedHi: number; seedLo: number; realCatalogId?: number;
+  category: CelestialCategory; subtype: CelestialSubtypeId; physics: PhysicsData;
+  companions: CompanionSystem; anomalies: AnomalyTag[];
+}): OrbitalDetail {
+  const { seedHi, seedLo, realCatalogId: id, category, subtype, physics, companions, anomalies } = params;
+  const rng = createRng(seedHi, seedLo, 0x0ab17);
+  const ref = CATALOG_ORBITS[id ?? -1];
+  const moon = CATALOG_MOONS[id ?? -1];
+  const modelTilt = Number((rng() < 0.09 ? randRange(rng, 75, 179) : randRange(rng, 0, 48)).toFixed(1));
+  const escapeVelocityKmS = Math.sqrt(2 * GRAVITATIONAL_CONSTANT * physics.massKg / (physics.radiusKm * 1000)) / 1000;
+  const orientation = (deg: number, note: LocalizedText, model = false) => ({
+    axialTiltDeg: deg,
+    axialTiltDisplay: tx(
+      (model ? '模型 ' : '') + deg + '° · ' + note.zh,
+      (model ? 'Model ' : '') + deg + '° · ' + note.en,
+    ),
+    escapeVelocityKmS,
+  });
+
+  if (category === 'star' || category === 'compact' || category === 'black_hole') {
+    const neighborhood = id === 3 ? tx('TON 618 类星体核心', 'TON 618 quasar nucleus')
+      : id === 5 ? tx('M87 星系核心', 'M87 galactic nucleus')
+      : id === 11 ? tx('大麦哲伦云 · R136 星团', 'Large Magellanic Cloud · R136')
+      : id === 4 || subtype === 'supermassive_black_hole' ? tx('星系核心', 'Galactic nucleus')
+      : physics.distanceLy < 1000 ? localArm : tx('宿主星系恒星区', 'Host galaxy stellar field');
+    const spin = id === 2 ? orientation(7.25, tx('相对黄道面', 'Relative to the ecliptic'))
+      : orientation(modelTilt, tx('自转轴参考方位', 'Spin-axis orientation'), true);
+    if (category === 'black_hole') {
+      const radiusKm = 2 * GRAVITATIONAL_CONSTANT * physics.massKg / 299_792_458 ** 2 / 1000;
+      return { ...spin, kind: 'stellar_hz', distanceLabel: tx('史瓦西半径', 'Schwarzschild radius'),
+        distanceDisplay: sameText(radiusKm >= AU_KM * 0.1 ? auNumber(radiusKm / AU_KM) + ' AU' : kmNumber.format(radiusKm) + ' km'),
+        hostSummary: neighborhood, zoneTag: tx('无自旋视界尺度', 'Non-spinning horizon scale') };
+    }
+    const scale = Math.sqrt(physics.luminositySolar);
+    return { ...spin, kind: 'stellar_hz', distanceLabel: tx('恒星宜居带', 'Stellar habitable zone'),
+      distanceDisplay: sameText(auNumber(scale * 0.95) + '–' + auNumber(scale * 1.67) + ' AU'),
+      hostSummary: neighborhood, zoneTag: category === 'compact'
+        ? tx('等辐照带 · 强辐射', 'Equivalent flux · intense radiation')
+        : tx('液态水辐照范围', 'Liquid-water flux range') };
+  }
+  if (subtype === 'interstellar_visitor' || anomalies.some(a => a.id === 'rogue_dark')) {
+    return { ...orientation(modelTilt, tx('无恒星季节', 'No stellar seasons'), id !== undefined),
+      kind: 'rogue', distanceLabel: tx('轨道状态', 'Orbital status'), distanceDisplay: tx('星际流浪', 'Interstellar drifter'),
+      hostSummary: tx('无束缚母星', 'No bound host'), zoneTag: tx('非束缚轨道', 'Unbound trajectory') };
+  }
+  if (companions.kind === 'satellite' && companions.parentName) {
+    const parentMassKg = randRange(rng, 0.4, 3) * 1.898e27;
+    const km = moon?.km ?? Math.round(randRange(rng, 220_000, 2_000_000));
+    const days = moon?.days ?? 2 * Math.PI * Math.sqrt((km * 1000) ** 3 / (GRAVITATIONAL_CONSTANT * (parentMassKg + physics.massKg))) / 86_400;
+    return { ...orientation(moon?.tilt ?? 0.1, tx('潮汐锁定 · 同面朝向主星', 'Tidally locked to primary'), !!moon && moon.tilt === undefined),
+      kind: 'moon_orbit', distanceLabel: tx('距主行星距离', 'Distance to parent planet'),
+      distanceDisplay: sameText(kmNumber.format(km) + ' km'), orbitalDistanceAu: km / AU_KM, orbitalPeriodDisplay: periodDisplay(days),
+      synchronousRotationHours: days * 24,
+      hostSummary: tx('绕行' + companions.parentName.zh, 'Orbits ' + companions.parentName.en),
+      zoneTag: id === 52 ? tx('逆行卫星轨道', 'Retrograde moon orbit') : tx('卫星轨道', 'Satellite orbit') };
+  }
+  if (id === 6 || id === 25) {
+    // The impactor's pre-impact elements and the J1407 eclipse candidate's orbit are unresolved.
+    return { ...orientation(modelTilt, tx('轴向估算', 'Estimated orientation'), true),
+      kind: 'planet_orbit', distanceLabel: tx('距母星距离', 'Distance to host star'),
+      distanceDisplay: tx('轨道未确定', 'Orbit undetermined'), hostSummary: id === 6 ? solarHost : sameText('J1407 · K5V'),
+      zoneTag: id === 6 ? tx('地球撞击轨道', 'Earth impact trajectory') : tx('候选伴星', 'Candidate companion') };
+  }
+  // Full-redistribution, zero-albedo equilibrium: T = 278.3 K * L^(1/4) / sqrt(a/AU).
+  // For the hottest surfaces, select a host whose photosphere is inside the inferred orbit.
+  const suitableHosts = hosts.filter(h => h.tempK > Math.SQRT2 * physics.surfaceTempK);
+  const host = pickOne(rng, suitableHosts.length ? suitableHosts : hosts.slice(-1));
+  const luminosity = ref ? ref.luminosity ?? 1 : host.luminosity;
+  const au = ref?.au ?? Math.sqrt(luminosity) * (278.3 / physics.surfaceTempK) ** 2;
+  const days = ref?.days ?? DAYS_PER_YEAR * Math.sqrt(au ** 3 / host.mass);
+  const locked = subtype === 'eyeball_planet' || au < 0.06;
+  const tilt = ref?.tilt ?? (locked ? 0.1 : modelTilt);
+  return { ...orientation(tilt, locked ? tx('潮汐锁定 · 永昼永夜', 'Tidally locked · permanent day/night') : seasons(tilt),
+      !!ref && ref.tilt === undefined),
+    kind: 'planet_orbit', distanceLabel: tx('距母星距离', 'Distance to host star'),
+    distanceDisplay: sameText(auNumber(au) + ' AU'), orbitalDistanceAu: au, orbitalPeriodDisplay: periodDisplay(days),
+    ...(locked ? { synchronousRotationHours: days * 24 } : {}),
+    hostSummary: ref ? (ref.host ? sameText(ref.host) : solarHost) : host.name,
+    zoneTag: irradiationZone(au / Math.sqrt(luminosity)) };
+}
 
 const chem = (formula: string, zh: string, en: string, percent: number, color: string): ChemicalComponent => ({
   formula,

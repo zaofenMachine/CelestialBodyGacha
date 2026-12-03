@@ -67,7 +67,7 @@ export const PACK_CATALOG: Record<PackId, PackDefinition> = {
     1,
     'yellow_dwarf_g',
     deep,
-    ['深空基础包', 'Deep Sky'],
+    ['深空基础巡天包', 'Deep Sky Survey'],
     ['全天巡天', 'All-sky survey'],
     ['全波段巡天，涵盖全部 36 种亚型。', 'An all-sky survey covering all 36 subtypes.'],
   ),
@@ -102,8 +102,8 @@ export const PACK_CATALOG: Record<PackId, PackDefinition> = {
     ['黄金宜居与奇异生命包', 'Exotic Biosphere Survey'],
     ['多元溶剂与生命谱系', 'Exotic solvents & life'],
     [
-      '高频观测水世界、液态甲烷/液氨/液态CO₂/液氮海洋与超临界流体海，涵盖 L1–L6 多元奇异生命与超越级文明。',
-      'High-sensitivity survey for water, methane, ammonia, liquid CO₂/N₂ & supercritical oceans hosting L1–L6 exotic life.',
+      '每张卡必有活跃生物圈。探索水、甲烷、氨、CO₂、液氮与超临界海洋，以及云层生态，从 L1 微生物到 L6 超越级文明。',
+      'Every card hosts an active biosphere. Discover water, methane, ammonia, CO₂, nitrogen and supercritical seas or cloud ecosystems, from L1 microbes to L6 civilizations.',
     ],
     {
       allowedSubtypes: [
@@ -113,6 +113,7 @@ export const PACK_CATALOG: Record<PackId, PackDefinition> = {
         'jovian_giant',
       ],
       civilizationBoost: 12,
+      guaranteeLife: true,
       realChanceBoost: 1.25,
     },
   ),
@@ -264,9 +265,10 @@ export function rollPack(
   level: number,
   pityState: PityState,
   entropySeed?: number,
+  access: 'level' | 'granted' = 'level',
 ): { bodies: CelestialBody[]; nextPity: PityState } {
   const pack = PACK_CATALOG[packId];
-  if (!pack || level < pack.unlockLevel) throw new RangeError('Pack is locked or unknown');
+  if (!pack || (access === 'level' && level < pack.unlockLevel)) throw new RangeError('Pack is locked or unknown');
   if (!Number.isSafeInteger(count) || count < 0) throw new RangeError('Invalid pull count');
   const seed = entropySeed ?? crypto.getRandomValues(new Uint32Array(1))[0];
   const rng = createRng(seed, 0x87652, 0x6aca),
@@ -289,13 +291,17 @@ export function rollPack(
   return { bodies, nextPity };
 }
 
-const WINDOW_MS = 15 * 60 * 1000;
+const WINDOW_MS = 5 * 60 * 1000;
 const sectors = Object.values(PACK_CATALOG).filter((p) => p.isMarketOnly);
 export function getCurrentMarketSlot(nowMs = Date.now()) {
   if (!Number.isFinite(nowMs)) throw new RangeError('Invalid market timestamp');
   const slotIndex = Math.floor(nowMs / WINDOW_MS),
     rng = createRng(Math.floor(slotIndex / 0x100000000), slotIndex, 0x51ec);
   const start = ((slotIndex % 6) + 6) % 6;
-  const packs = sectors.map((_, i) => ({ ...sectors[(i + start) % 6], cardCount: randInt(rng, 2, 5) }));
-  return { slotKey: '15m#' + slotIndex, slotIndex, msUntilRefresh: (slotIndex + 1) * WINDOW_MS - nowMs, packs };
+  const packs = Array.from({ length: 5 }, (_, i) => ({
+    ...sectors[(i + start) % sectors.length], cardCount: randInt(rng, 3, 5),
+  }));
+  const featured = slotIndex % 2 !== 0 ? 'goldilocks_habitable' : slotIndex % 4 === 0 ? 'deep_rare' : 'solar_nostalgia';
+  packs.push({ ...PACK_CATALOG[featured], cardCount: featured === 'goldilocks_habitable' ? 2 : randInt(rng, 3, 5) });
+  return { slotKey: '5m#' + slotIndex, slotIndex, msUntilRefresh: (slotIndex + 1) * WINDOW_MS - nowMs, packs };
 }

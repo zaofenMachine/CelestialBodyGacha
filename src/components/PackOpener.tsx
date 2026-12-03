@@ -6,7 +6,6 @@ import {
   Grid2x2,
   Info,
   Layers,
-  Lock,
   Sparkles,
   Wand2,
 } from 'lucide-react';
@@ -18,7 +17,7 @@ import { LIFE_COMPLEXITY_LABELS } from '../data/biosphere';
 import { GRID_THUMB_SIZE, requestThumbnail } from '../render/thumbnails';
 import { PackCover } from './PackCover';
 import { RARITY_COLORS, UI_STRINGS, pickText } from '../i18n';
-import { useGameStore, type PullOutcomeItem } from '../store/gameStore';
+import { ENERGY_REFILL_MS, MAX_PACK_ENERGY, useGameStore, type PullOutcomeItem } from '../store/gameStore';
 import { CelestialThumb } from './CelestialThumb';
 import { CelestialCard } from './CelestialCard';
 import { emitFxBurst } from './StarfieldCanvas';
@@ -43,6 +42,8 @@ export const PackOpener: React.FC = () => {
     xpPips,
     pendingChests,
     totalPulls,
+    gmMode, packEnergy, lastEnergyRefillAt, syncPackEnergy,
+    gmAddChests, gmRefillEnergy, gmResetMarketClaims, setActiveTab,
     tray,
     selectedPackId,
     activeTrayInstanceId,
@@ -65,15 +66,17 @@ export const PackOpener: React.FC = () => {
   const [stackIndex, setStackIndex] = useState(0);
   const [splashRarity, setSplashRarity] = useState<Rarity>('N');
   const [chestPopping, setChestPopping] = useState(false);
+  const [clock, setClock] = useState(Date.now);
 
   // Pack hover shine & drag-to-tear refs
   const packRef = useRef<HTMLDivElement | null>(null);
   const tearDragRef = useRef({ active: false, startX: 0, width: 230, moved: false });
   const splashTimerRef = useRef<number | null>(null);
+  const tearFrameRef = useRef(0);
 
   // Stack card drag/flick refs
   const stackCardRef = useRef<HTMLDivElement | null>(null);
-  const swipeRef = useRef({ active: false, startX: 0, startY: 0, dx: 0, dy: 0 });
+  const swipeRef = useRef<{ pointer: number; startX: number; startY: number; horizontal: boolean } | null>(null);
   const [isSwiping, setIsSwiping] = useState(false);
   const [isDismissing, setIsDismissing] = useState(false);
 
@@ -84,22 +87,42 @@ export const PackOpener: React.FC = () => {
 
   const activePack = PACK_CATALOG[selectedPackId];
   const activeCardCount = activeTrayItem ? activeTrayItem.cardCount : activePack.cardCount;
+  const canPull = (count: number) => activeTrayItem ? activeTrayItem.cardCount === count : gmMode || packEnergy >= count;
+  const emptyStock = !activeTrayItem && !gmMode && packEnergy === 0;
+  const refillSeconds = Math.min(10, Math.max(0, Math.ceil((lastEnergyRefillAt + ENERGY_REFILL_MS - clock) / 1000)));
 
   const xpRequired = getXpRequiredForLevel(level);
   const favSet = useMemo(() => new Set(cards.filter((c) => c.favorite).map((c) => c.uid)), [cards]);
 
   useEffect(() => {
+    const tick = () => {
+      const now = Date.now();
+      syncPackEnergy(now);
+      if (useGameStore.getState().packEnergy === 0) setClock(now);
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
     return () => {
+      window.clearInterval(timer);
+      cancelAnimationFrame(tearFrameRef.current);
       if (splashTimerRef.current) window.clearTimeout(splashTimerRef.current);
       audioSynth.stopTearSound();
     };
-  }, []);
+  }, [syncPackEnergy]);
+
+  useEffect(() => {
+    if (phase === 'stack' || phase === 'grid') window.scrollTo(0, 0);
+  }, [phase]);
 
   // Trigger actual pack roll and transition through rarity anticipation splash
   const executeOpen = (countOverride?: number) => {
     const count = countOverride ?? activeCardCount;
     const pulled = performPull(selectedPackId, count, activeTrayItem?.instanceId ?? null);
-    if (pulled.length === 0) return;
+    if (pulled.length === 0) {
+      setPhase('idle');
+      setTearProgress(0);
+      return;
+    }
     const visibleResults = pulled.length >= 10 ? pulled : pulled.slice(0, 1);
     for (const { body } of visibleResults) {
       void requestThumbnail(body.uid, body.visual, GRID_THUMB_SIZE).catch(() => {});
@@ -141,6 +164,7 @@ export const PackOpener: React.FC = () => {
   const triggerAutoTear = (countOverride?: number) => {
     if (phase !== 'idle' && phase !== 'grid') return;
     const count = countOverride ?? activeCardCount;
+    if (!canPull(count)) return;
     setPendingCount(count);
     setPhase('tearing');
     audioSynth.startTearSound();
@@ -153,18 +177,18 @@ export const PackOpener: React.FC = () => {
       setTearProgress(eased);
       audioSynth.updateTearSound(eased);
       if (p < 1) {
-        requestAnimationFrame(step);
+        tearFrameRef.current = requestAnimationFrame(step);
       } else {
         audioSynth.stopTearSound();
         executeOpen(count);
       }
     };
-    requestAnimationFrame(step);
+    tearFrameRef.current = requestAnimationFrame(step);
   };
 
   // Interactive horizontal drag-to-tear across pack wrapper
   const handlePackPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (phase !== 'idle') return;
+    if (phase !== 'idle' || !canPull(activeCardCount)) return;
     const rect = e.currentTarget.getBoundingClientRect();
     e.currentTarget.setPointerCapture(e.pointerId);
     tearDragRef.current = {
@@ -272,46 +296,49 @@ export const PackOpener: React.FC = () => {
     }, 230);
   };
 
+  const cancelSwipe = () => {
+    const el = stackCardRef.current;
+    const gesture = swipeRef.current;
+    swipeRef.current = null;
+    if (!el || !gesture) return;
+    if (el.hasPointerCapture(gesture.pointer)) el.releasePointerCapture(gesture.pointer);
+    el.style.removeProperty('--swipe-x');
+    el.style.removeProperty('--swipe-y');
+    el.style.removeProperty('--swipe-angle');
+    setIsSwiping(false);
+  };
+
   const handleStackPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (isDismissing) return;
-    if ((e.target as HTMLElement).closest('button, input, canvas')) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    swipeRef.current = { active: true, startX: e.clientX, startY: e.clientY, dx: 0, dy: 0 };
-    setIsSwiping(true);
+    if (isDismissing || !e.isPrimary || e.button !== 0) return;
+    if ((e.target as Element).closest('canvas, button, input, select, textarea, a, [role="button"]')) return;
+    swipeRef.current = { pointer: e.pointerId, startX: e.clientX, startY: e.clientY, horizontal: false };
   };
 
   const handleStackPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!swipeRef.current.active) return;
-    const dx = e.clientX - swipeRef.current.startX;
-    const dy = (e.clientY - swipeRef.current.startY) * 0.25;
-    swipeRef.current.dx = dx;
-    swipeRef.current.dy = dy;
-    const el = stackCardRef.current;
-    if (el) {
-      el.style.setProperty('--swipe-x', `${dx.toFixed(1)}px`);
-      el.style.setProperty('--swipe-y', `${dy.toFixed(1)}px`);
-      el.style.setProperty('--swipe-angle', `${(dx * 0.045).toFixed(2)}deg`);
+    const gesture = swipeRef.current;
+    if (!gesture || gesture.pointer !== e.pointerId) return;
+    const dx = e.clientX - gesture.startX;
+    const dy = e.clientY - gesture.startY;
+    if (!gesture.horizontal) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 10) return;
+      if (Math.abs(dx) < Math.abs(dy) * 1.5) { cancelSwipe(); return; }
+      gesture.horizontal = true;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setIsSwiping(true);
     }
+    e.currentTarget.style.setProperty('--swipe-x', dx + 'px');
+    e.currentTarget.style.setProperty('--swipe-y', dy * 0.25 + 'px');
+    e.currentTarget.style.setProperty('--swipe-angle', dx * 0.045 + 'deg');
   };
 
   const handleStackPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!swipeRef.current.active) return;
-    const dx = swipeRef.current.dx;
-    swipeRef.current.active = false;
-    setIsSwiping(false);
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
-
-    if (Math.abs(dx) > 95) {
+    const gesture = swipeRef.current;
+    if (!gesture || gesture.pointer !== e.pointerId) return;
+    const dx = e.clientX - gesture.startX;
+    const dy = e.clientY - gesture.startY;
+    cancelSwipe();
+    if (gesture.horizontal && Math.abs(dx) > 95 && Math.abs(dx) > Math.abs(dy) * 1.5) {
       advanceStack(dx < 0 ? -1 : 1);
-    } else {
-      const el = stackCardRef.current;
-      if (el) {
-        el.style.setProperty('--swipe-x', '0px');
-        el.style.setProperty('--swipe-y', '0px');
-        el.style.setProperty('--swipe-angle', '0deg');
-      }
     }
   };
 
@@ -341,10 +368,29 @@ export const PackOpener: React.FC = () => {
     );
   }, [outcomes]);
 
+  const stockPanel = (
+    <>
+      <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-sky-200">
+        <span>{lang === 'zh' ? '基础巡天能量' : 'Survey energy'} <b className="font-mono-sci">{gmMode ? '∞' : packEnergy + ' / ' + MAX_PACK_ENERGY}</b></span>
+        {emptyStock && <span className="font-mono-sci">{lang === 'zh' ? '下次自动补给' : 'Next refill'} 00:{String(refillSeconds).padStart(2, '0')}</span>}
+      </div>
+      {emptyStock && (
+        <div className="mt-2 flex flex-wrap justify-center gap-2 text-xs">
+          <button type="button" onClick={() => setActiveTab('market')} className="rounded-full border border-sky-400/40 bg-sky-950 px-3 py-2 text-sky-200 cursor-pointer">
+            {lang === 'zh' ? '前往星域市场免费领包' : 'Claim a free market pack'}
+          </button>
+          <button type="button" disabled={pendingChests <= 0} onClick={handleChestClick} className="rounded-full border border-amber-400/40 bg-amber-950 px-3 py-2 text-amber-200 cursor-pointer disabled:opacity-40">
+            {lang === 'zh' ? '开启补给箱' : 'Open supply chest'} ({pendingChests})
+          </button>
+        </div>
+      )}
+    </>
+  );
+
   return (
-    <div className="relative w-full max-w-5xl mx-auto flex flex-col items-center pt-2 pb-28 px-3 sm:px-6 min-h-[calc(100vh-88px)]">
+    <div className={`relative w-full max-w-5xl mx-auto flex flex-col items-center pt-2 px-3 sm:px-6 min-h-[calc(100vh-88px)] ${phase === 'stack' ? 'pb-[72px]' : 'pb-28'}`}>
       {/* Top Observatory Title + Level Pips + Supply Chest (100bcards signature header) */}
-      <header className="w-full flex flex-col items-center text-center mb-4">
+      {phase !== 'stack' && <header className="w-full flex flex-col items-center text-center mb-4">
         <div className="flex items-center gap-2">
           <h1 className="text-2xl sm:text-4xl font-black tracking-tight bg-gradient-to-r from-amber-200 via-white to-sky-200 bg-clip-text text-transparent">
             {pickText(UI_STRINGS.appTitle, lang)}
@@ -420,7 +466,7 @@ export const PackOpener: React.FC = () => {
             {pickText(UI_STRINGS.packsOpened, lang)} {totalPulls}
           </span>
         </div>
-      </header>
+      </header>}
 
       {/* ====================================================================
           PHASE: IDLE / TEARING — 3D Foil Cosmic Booster Pack Stage
@@ -453,9 +499,16 @@ export const PackOpener: React.FC = () => {
               onPointerDown={handlePackPointerDown}
               onPointerMove={handlePackPointerMove}
               onPointerUp={handlePackPointerUp}
-              onPointerCancel={handlePackPointerUp}
+              onPointerCancel={() => {
+                if (!tearDragRef.current.active) return;
+                tearDragRef.current.active = false;
+                audioSynth.stopTearSound();
+                setTearProgress(0);
+                setPhase('idle');
+              }}
               role="button"
-              tabIndex={0}
+              aria-disabled={!canPull(activeCardCount)}
+              tabIndex={canPull(activeCardCount) ? 0 : -1}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
@@ -574,12 +627,15 @@ export const PackOpener: React.FC = () => {
             </p>
           </div>
 
+          {stockPanel}
+
           {/* Primary Pull Action Buttons */}
           <div className="flex flex-wrap items-center justify-center gap-3 mt-3">
             <button
               type="button"
+              disabled={phase !== 'idle' || !canPull(activeCardCount)}
               onClick={() => triggerAutoTear(activeCardCount)}
-              className="dock-pill px-6 py-3 rounded-full text-sm font-bold text-amber-100 hover:text-white hover:scale-[1.03] active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
+              className="disabled:opacity-40 disabled:cursor-not-allowed dock-pill px-6 py-3 rounded-full text-sm font-bold text-amber-100 hover:text-white hover:scale-[1.03] active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
             >
               <Sparkles className="w-4 h-4 text-amber-300" />
               {activeTrayItem
@@ -590,8 +646,9 @@ export const PackOpener: React.FC = () => {
             {!activeTrayItem && activePack.allowTenPull && (
               <button
                 type="button"
+                disabled={!canPull(10) || phase === 'tearing'}
                 onClick={() => triggerAutoTear(10)}
-                className="px-6 py-3 rounded-full text-sm font-bold bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 text-slate-950 shadow-[0_10px_28px_rgba(251,191,36,0.35)] hover:brightness-110 hover:scale-[1.03] active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
+                className="disabled:opacity-40 disabled:cursor-not-allowed px-6 py-3 rounded-full text-sm font-bold bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 text-slate-950 shadow-[0_10px_28px_rgba(251,191,36,0.35)] hover:brightness-110 hover:scale-[1.03] active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
               >
                 <Layers className="w-4 h-4" />
                 {pickText(UI_STRINGS.tenPull, lang)}
@@ -671,56 +728,39 @@ export const PackOpener: React.FC = () => {
             </div>
           )}
 
-          {/* Observatory Tech Tree Pack Selector (6 Permanent Packs) */}
-          <div className="w-full max-w-3xl mt-5">
-            <div className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold px-1 mb-2">
-              {lang === 'zh' ? '天文观测科技树卡包' : 'Observatory Tech-Tree Packs'}
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {PERMANENT_PACK_IDS.map((pid) => {
-                const pDef = PACK_CATALOG[pid];
-                const locked = level < pDef.unlockLevel;
-                const isSelected = !activeTrayInstanceId && selectedPackId === pid;
-                return (
-                  <button
-                    key={pid}
-                    type="button"
-                    disabled={locked}
-                    onClick={() => {
-                      audioSynth.playHoverTick();
-                      selectPack(pid, null);
-                    }}
-                    className={`rounded-xl p-2.5 text-left border transition-all ${
-                      locked
-                        ? 'border-white/6 bg-slate-950/55 opacity-55 cursor-not-allowed'
-                        : isSelected
-                          ? 'border-amber-300/75 bg-slate-900/95 shadow-[0_0_24px_rgba(251,191,36,0.2)] cursor-pointer'
-                          : 'border-white/10 bg-slate-900/65 hover:border-white/25 cursor-pointer'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs font-bold text-white truncate">
-                        {pickText(pDef.name, lang)}
+          {gmMode && (
+            <section className="w-full max-w-3xl mt-5 p-3 rounded-2xl border border-violet-400/35 bg-violet-950/35">
+              <h2 className="text-xs text-violet-200 font-semibold mb-2">
+                {lang === 'zh' ? 'GM 模式 · 天文观测科技树卡包' : 'GM Mode · Observatory Tech-Tree Packs'}
+              </h2>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {PERMANENT_PACK_IDS.map(id => {
+                  const pack = PACK_CATALOG[id];
+                  const selected = !activeTrayItem && id === selectedPackId;
+                  return (
+                    <button key={id} type="button" aria-pressed={selected} onClick={() => selectPack(id)}
+                      className={'rounded-xl p-2.5 text-left border cursor-pointer ' + (selected
+                        ? 'border-amber-300/75 bg-slate-900' : 'border-white/10 bg-slate-900/65 hover:border-violet-300/50')}>
+                      <span className="flex items-center gap-2 text-xs font-bold text-white">
+                        <i className="w-2 h-2 shrink-0 rounded-full" style={{ backgroundColor: pack.foilTint }} />
+                        {pickText(pack.name, lang)}
                       </span>
-                      {locked ? (
-                        <span className="font-mono-sci text-[10px] text-slate-400 flex items-center gap-0.5 shrink-0">
-                          <Lock className="w-3 h-3" /> Lv.{pDef.unlockLevel}
-                        </span>
-                      ) : (
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: pDef.foilTint }}
-                        />
-                      )}
-                    </div>
-                    <p className="text-[10px] text-slate-400 mt-1 line-clamp-1">
-                      {pickText(pDef.description, lang)}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+                      <span className="mt-1 block text-[10px] text-slate-400">{pickText(pack.subtitle, lang)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex flex-wrap gap-2 mt-3">
+                {[
+                  { label: lang === 'zh' ? '+3 补给箱' : '+3 supply chests', action: gmAddChests },
+                  { label: lang === 'zh' ? '补满能量' : 'Refill energy', action: gmRefillEnergy },
+                  { label: lang === 'zh' ? '重置市场领取' : 'Reset market claims', action: gmResetMarketClaims },
+                ].map(({ label, action }) => (
+                  <button key={label} type="button" onClick={action} className="text-xs text-violet-100 rounded-full border border-violet-300/30 px-3 py-1 hover:bg-violet-400/20 cursor-pointer">{label}</button>
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       )}
 
@@ -814,17 +854,17 @@ export const PackOpener: React.FC = () => {
           </div>
 
           {/* Stacked Cards Container */}
-          <div className="relative flex items-center justify-center">
+          <div className="relative w-full max-w-[436px] flex items-center justify-center">
             {/* Peeking Starry Astronomical Card-Backs underneath */}
             {outcomes.length - stackIndex > 2 && (
               <div
-                className="card-back-starry pointer-events-none absolute w-[340px] sm:w-[370px] h-[540px] rounded-[24px] opacity-70"
+                className="card-back-starry pointer-events-none absolute inset-0 rounded-[24px] opacity-70"
                 style={{ transform: 'translate(16px, 22px) scale(0.95)' }}
               />
             )}
             {outcomes.length - stackIndex > 1 && (
               <div
-                className="card-back-starry pointer-events-none absolute w-[340px] sm:w-[370px] h-[540px] rounded-[24px] flex items-center justify-center"
+                className="card-back-starry pointer-events-none absolute inset-0 rounded-[24px] flex items-center justify-center"
                 style={{ transform: 'translate(8px, 11px) scale(0.98)' }}
               >
                 <div className="w-28 h-28 rounded-full border border-amber-300/35 flex items-center justify-center">
@@ -840,8 +880,11 @@ export const PackOpener: React.FC = () => {
               onPointerDown={handleStackPointerDown}
               onPointerMove={handleStackPointerMove}
               onPointerUp={handleStackPointerUp}
-              onPointerCancel={handleStackPointerUp}
-              className={`card-3d-body card-enter-pop relative z-10 touch-pan-y select-none ${
+              onPointerCancel={cancelSwipe}
+              onLostPointerCapture={e => { if (e.target === e.currentTarget) cancelSwipe(); }}
+              onPointerLeave={() => { if (!swipeRef.current?.horizontal) cancelSwipe(); }}
+              onScrollCapture={cancelSwipe}
+              className={`stack-swipe card-enter-pop w-full relative z-10 touch-pan-y select-none ${
                 isSwiping ? 'is-dragging' : ''
               } ${isDismissing ? 'is-dismissing' : ''}`}
             >
@@ -854,8 +897,6 @@ export const PackOpener: React.FC = () => {
                 isFavorite={favSet.has(currentOutcome.body.uid)}
                 onToggleFavorite={() => toggleFavorite(currentOutcome.body.uid)}
                 onShare={() => openShareModal(currentOutcome.body)}
-                onInspectFull={() => openCardDetail(currentOutcome.body, 'pack')}
-                useLiveWebGL={true}
               />
             </div>
           </div>
@@ -1038,13 +1079,16 @@ export const PackOpener: React.FC = () => {
             })}
           </div>
 
+          {emptyStock && <div className="flex flex-col items-center">{stockPanel}</div>}
+
           {/* Quick Re-pull CTA */}
           {!activeTrayItem && (
             <div className="flex justify-center gap-3 pt-2">
               <button
                 type="button"
+                disabled={!canPull(10)}
                 onClick={() => triggerAutoTear(10)}
-                className="px-6 py-2.5 rounded-full text-sm font-bold bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 hover:brightness-110 shadow-[0_8px_24px_rgba(251,191,36,0.3)] cursor-pointer flex items-center gap-2"
+                className="disabled:opacity-40 disabled:cursor-not-allowed px-6 py-2.5 rounded-full text-sm font-bold bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 hover:brightness-110 shadow-[0_8px_24px_rgba(251,191,36,0.3)] cursor-pointer flex items-center gap-2"
               >
                 <Layers className="w-4 h-4" />
                 {lang === 'zh' ? '再来十连巡天' : 'Survey ×10 Again'}

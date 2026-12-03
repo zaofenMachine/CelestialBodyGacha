@@ -56,7 +56,7 @@ export const MarketView: React.FC = () => {
           </p>
         </div>
 
-        {/* 15-Minute Countdown Timer Pill */}
+        {/* Countdown to the next sector rotation */}
         <div className="glass-panel rounded-2xl px-4 py-2 flex items-center gap-2.5 border border-amber-300/30">
           <Clock className="w-4 h-4 text-amber-300" />
           <div className="text-xs">

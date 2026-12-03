@@ -7,82 +7,292 @@ let browser;
 try {
   browser = await launchChromium();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
-  await page.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, route => route.abort());
+  page.setDefaultTimeout(90_000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  page.setDefaultTimeout(120000);
+  page.on('console', message => {
+    if (/too many active WebGL contexts|WebGL context (?:was )?lost/i.test(message.text())) errors.push(message.text());
+  });
+  await page.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, route => route.abort());
+
+  // Instrument the production worker before its first frame. Count actual GL surfaces,
+  // including contexts which an accidentally recreated renderer might leave behind.
+  await page.context().route(/\/celestial\.worker-[^/]+\.js$/, async route => {
+    const response = await route.fetch();
+    const probe = `const counted = new WeakSet();
+      self.glContexts = 0;
+      const context = OffscreenCanvas.prototype.getContext;
+      OffscreenCanvas.prototype.getContext = function(type, ...args) {
+        const result = context.call(this, type, ...args);
+        if (result && type === 'webgl2' && !counted.has(this)) { counted.add(this); self.glContexts++; }
+        return result;
+      };\n`;
+    await route.fulfill({ response, body: probe + await response.text() });
+  });
   await page.addInitScript(() => {
-    window.drawCounts = { mainGL: 0, stack: 0, detail: 0 };
+    window.surveyNow = 771 * 300_000;
+    Date.now = () => window.surveyNow;
+    const counts = window.renderProbe = { mainGL: 0, workers: 0, pending: new Set(), stack: 0, modal: 0, live: 0, pose: {} };
+    const NativeWorker = window.Worker;
+    window.Worker = class extends NativeWorker {
+      constructor(...args) {
+        super(...args);
+        counts.workers++;
+        this.addEventListener('message', ({ data }) => counts.pending.delete(data.id));
+      }
+      postMessage(message, ...args) {
+        if ('cancel' in message) counts.pending.delete(message.cancel);
+        if (message.frame) counts.pending.add(message.id);
+        if (message.frame?.quality === 'live') {
+          counts.live++;
+          counts.pose = { yaw: message.frame.yaw, pitch: message.frame.pitch, zoom: message.frame.zoom };
+        }
+        return super.postMessage(message, ...args);
+      }
+    };
     const getContext = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function (type, ...args) {
-      if (type === 'webgl2') window.drawCounts.mainGL++;
+    HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+      if (type === 'webgl2') counts.mainGL++;
       return getContext.call(this, type, ...args);
     };
     const draw = CanvasRenderingContext2D.prototype.drawImage;
-    CanvasRenderingContext2D.prototype.drawImage = function (...args) {
-      if (this.canvas.matches('canvas.touch-none')) window.drawCounts[this.canvas.closest('main') ? 'stack' : 'detail']++;
+    CanvasRenderingContext2D.prototype.drawImage = function(...args) {
+      if (this.canvas.matches('canvas.touch-none')) counts[this.canvas.closest('main') ? 'stack' : 'modal']++;
       return draw.apply(this, args);
     };
     const random = Crypto.prototype.getRandomValues;
-    let rollSeed = 1530580033;
-    Crypto.prototype.getRandomValues = function (array) {
+    let rollSeed = 1530580038;
+    Crypto.prototype.getRandomValues = function(array) {
       if (array instanceof Uint32Array && array.length === 1) { array[0] = rollSeed++; return array; }
       return random.call(this, array);
     };
   });
+
   const button = name => page.getByRole('button', { name, exact: true });
+  const dialog = page.getByRole('dialog', { name: '3D 档案' });
+  const save = () => page.evaluate(() => JSON.parse(localStorage.getItem('one_in_10e24_save_v1')));
   const dismissLevelUp = async () => {
     if (await button('继续深空观测').isVisible()) await button('继续深空观测').click();
   };
+  const painted = async mode => {
+    const before = await page.evaluate(m => window.renderProbe[m], mode);
+    await page.waitForFunction(([m, n]) => window.renderProbe[m] >= n + 2, [mode, before]);
+  };
+  const idleRenderer = async () => {
+    await page.waitForFunction(() => window.renderProbe.pending.size === 0);
+    const before = await page.evaluate(() => window.renderProbe.live);
+    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 250)));
+    assert.equal(await page.evaluate(() => window.renderProbe.live), before, 'inactive dossier requested a live frame');
+  };
+  const sharedRenderer = async () => {
+    assert.equal(page.workers().length, 1);
+    assert.equal(await page.evaluate(() => window.renderProbe.workers), 1, 'renderer worker was recreated');
+    assert.equal(await page.evaluate(() => window.renderProbe.mainGL), 0);
+    assert.equal(await page.workers()[0].evaluate(() => self.glContexts), 1, 'worker created additional WebGL contexts');
+  };
+  const verifyDossier = async (root, mode) => {
+    await painted(mode);
+    const scroll = root.locator('.dossier-scroll');
+    for (const label of ['人类空降生存测算', '逃逸速度', '大气层与气体成分', '尺度透视对比', '演化推演预览']) {
+      assert.equal(await scroll.getByText(label, { exact: true }).count(), 1, label);
+    }
+    assert.equal(await scroll.locator('canvas.touch-none.cursor-grab').count(), 1);
+    assert.ok(await scroll.locator('canvas').evaluate(canvas => {
+      const sample = document.createElement('canvas');
+      sample.width = sample.height = 48;
+      const ctx = sample.getContext('2d');
+      ctx.drawImage(canvas, 0, 0, 48, 48);
+      const { data } = ctx.getImageData(6, 6, 36, 36);
+      let lit = 0;
+      for (let i = 0; i < data.length; i += 4)
+        if (Math.max(data[i], data[i + 1], data[i + 2]) > 45) lit++;
+      return lit > 20;
+    }), 'live viewport painted an empty frame');
+    const layout = await scroll.evaluate(el => {
+      const foil = el.querySelector('.card-holo-overlay'), canvas = el.querySelector('canvas');
+      return { clipped: getComputedStyle(foil.parentElement).overflow === 'hidden',
+        isolated: getComputedStyle(foil.parentElement).isolation === 'isolate',
+        below: foil.getBoundingClientRect().top >= canvas.getBoundingClientRect().bottom - 1,
+        scrolls: el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === 'auto' };
+    });
+    assert.deepEqual(layout, { clipped: true, isolated: true, below: true, scrolls: true });
+    return scroll.locator('.card-holo-overlay').evaluate(el => el.parentElement.innerText);
+  };
+  const waitGrid = async () => {
+    await page.waitForFunction(() => document.querySelectorAll('main button.card-enter-pop canvas:not(.invisible)').length === 10);
+    await dismissLevelUp();
+  };
+  const waitCache = async () => {
+    await page.waitForFunction(async () => {
+      const cards = JSON.parse(localStorage.getItem('one_in_10e24_save_v1')).cards;
+      const db = await new Promise((resolve, reject) => {
+        const req = indexedDB.open('celestial-thumbnail-cache');
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      try {
+        const keys = await new Promise(resolve => {
+          const req = db.transaction('thumbnails').objectStore('thumbnails').getAllKeys();
+          req.onsuccess = () => resolve(req.result);
+        });
+        return cards.every(c => keys.some(k => k.endsWith(':' + c.uid + ':190:thumb')));
+      } finally { db.close(); }
+    });
+  };
+
   await page.goto('http://127.0.0.1:' + server.httpServer.address().port);
   await page.waitForFunction(() => document.querySelector('main img')?.naturalWidth === 220);
+  assert.equal(await page.getByText('GM 模式 · 天文观测科技树卡包').count(), 0);
   await button('星域市场').click();
   await page.waitForFunction(() => {
     const covers = [...document.querySelectorAll('main img')];
-    return covers.length > 0 && covers.every(img => img.naturalWidth === 120);
+    return covers.length === 6 && covers.every(img => img.naturalWidth === 120);
   });
+  assert.equal(await button('免费领取 ×2').count(), 1);
   assert.equal(page.workers().length, 0);
-  assert.equal(await page.evaluate(() => window.drawCounts.mainGL), 0);
+  assert.equal(await page.evaluate(() => window.renderProbe.mainGL), 0);
+
   await button('观测台').click();
-  for (const [i, label] of ['十连巡天', '再来十连巡天'].entries()) {
-    await button(label).click();
-    await page.waitForFunction(count =>
-      JSON.parse(localStorage.getItem('one_in_10e24_save_v1'))?.totalPulls === count, (i + 1) * 10);
-    await page.waitForFunction(() => document.querySelectorAll('.card-enter-pop canvas:not(.invisible)').length === 10);
-    await dismissLevelUp();
+  await button('十连巡天 ×10').click();
+  await waitGrid();
+  assert.equal((await save()).packEnergy, 10);
+  await page.locator('main button.card-enter-pop').first().click();
+  const modalText = await verifyDossier(dialog, 'modal');
+  await button('关闭').click();
+  await button('逐张翻阅').click();
+  const stage = page.locator('main'), scroll = stage.locator('.dossier-scroll');
+  assert.equal(await verifyDossier(stage, 'stack'), modalText, 'stack and modal dossiers diverged');
+  assert.equal(await button('关闭').count(), 0);
+  const canvas = scroll.locator('canvas.touch-none');
+  const box = await canvas.boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 104, y + 156, { steps: 5 });
+  await page.waitForFunction(() => window.renderProbe.pose.pitch > Math.PI / 2);
+  await page.mouse.move(x - 40, y - 175, { steps: 5 });
+  await page.waitForFunction(() => window.renderProbe.pose.pitch < -Math.PI / 2);
+  await page.mouse.up();
+  await canvas.dblclick();
+  await page.waitForFunction(() => window.renderProbe.pose.yaw === 0.28 && window.renderProbe.pose.pitch === 0.26);
+  await scroll.getByRole('button', { name: '尺度透视对比' }).click();
+  assert.equal(await scroll.getByText('对数尺度标尺 (km)').count(), 1);
+  await scroll.getByRole('button', { name: '演化推演预览' }).click();
+  await scroll.getByRole('slider').press('End');
+  await scroll.getByRole('button', { name: '还原观测切片' }).click();
+  await scroll.evaluate(el => { el.scrollTop = 0; });
+  await button('分享天体').click();
+  const share = page.getByRole('dialog', { name: '分享天体' });
+  await share.getByRole('button', { name: '保存标本卡 PNG' }).waitFor();
+  await idleRenderer();
+  const paused = await page.evaluate(() => window.renderProbe.stack);
+  await share.getByRole('button', { name: '关闭' }).click();
+  await dismissLevelUp();
+  await page.waitForFunction(n => window.renderProbe.stack > n, paused);
+  assert.equal(await stage.getByText('1 / 10', { exact: true }).count(), 1);
+  // A diagonal scroll gesture stays on the same card. A deliberate horizontal flick advances.
+  const title = await scroll.locator('h2').boundingBox();
+  const sx = title.x + 8, sy = title.y + 8;
+  for (const [dx, dy] of [[105, 135], [125, 3]]) {
+    await page.mouse.move(sx, sy);
+    await page.mouse.down();
+    await page.mouse.move(sx + dx, sy + dy, { steps: 6 });
+    await page.mouse.up();
+    await stage.getByText(dy > dx ? '1 / 10' : '2 / 10', { exact: true }).waitFor();
   }
-  assert.equal(page.workers().length, 1);
-  await page.waitForFunction(async () => {
-    const db = await new Promise((resolve, reject) => {
-      const open = indexedDB.open('celestial-thumbnail-cache');
-      open.onsuccess = () => resolve(open.result);
-      open.onerror = () => reject(open.error);
-    });
-    try {
-      return await new Promise(resolve => {
-        const count = db.transaction('thumbnails').objectStore('thumbnails').count();
-        count.onsuccess = () => resolve(count.result >= 20);
-      });
-    } finally { db.close(); }
-  });
+  await button('下一张').click();
+  await stage.getByText('3 / 10', { exact: true }).waitFor();
+  await button('跳过动画 / 展开星阵').click();
+  await button('再来十连巡天').click();
+  await waitGrid();
+  assert.equal((await save()).packEnergy, 0);
+  assert.equal(await button('再来十连巡天').isDisabled(), true);
+  await sharedRenderer();
+  await waitCache();
+
   await page.reload();
   await button('天体图鉴').click();
   await page.waitForSelector('main canvas[role=img]:not(.invisible)');
-  assert.equal(page.workers().length, 0, 'binder should reuse persisted ten-pull images');
-  await button('观测台').click();
-  await button('单次观测').click();
-  await page.waitForSelector('main canvas.touch-none');
+  assert.equal(page.workers().length, 0, 'binder failed to reuse persisted thumbnails');
+  await stage.locator('button').filter({ has: page.locator('canvas[role=img]') }).first().click();
+  await verifyDossier(dialog, 'modal');
+  await button('关闭').click();
+  await idleRenderer();
+  // Import a known catalog card and inspect both its catalog lore and the H-R point.
+  await stage.getByPlaceholder(/25 位分享码/).fill('30000-00000-00008-00000-00B3X');
+  await button('导入观测').click();
   await dismissLevelUp();
-  await page.waitForFunction(() => window.drawCounts.stack >= 3);
-  await page.getByRole('button', { name: /查看完整实时/ }).click();
-  await page.waitForFunction(() => window.drawCounts.detail >= 3);
-  const before = await page.evaluate(() => ({ ...window.drawCounts }));
-  await page.waitForFunction(n => window.drawCounts.detail >= n + 3, before.detail);
-  assert.equal(await page.evaluate(() => window.drawCounts.stack), before.stack, 'covered stack still drawing');
-  await button('Close').click();
-  await page.waitForFunction(n => window.drawCounts.stack >= n + 3, before.stack);
+  assert.match(await verifyDossier(dialog, 'modal'), /0\.95–1\.67 AU/);
+  assert.equal(await dialog.getByText('天文档案', { exact: true }).count(), 1);
+  await button('关闭').click();
+  await button('赫罗图').click();
+  await stage.locator('[data-star-point]').first().locator('circle').last().click();
+  await verifyDossier(dialog, 'modal');
+  await button('关闭').click();
+  await button('宇宙之最').click();
+  await stage.getByText('质量之巅', { exact: true }).click();
+  await verifyDossier(dialog, 'modal');
+  await button('关闭').click();
+  await button('观测台').click();
+  assert.equal(await button('单次观测 ×1').isDisabled(), true);
+  await stage.getByText(/下次自动补给 00:10/).waitFor();
+  await button('前往星域市场免费领包').click();
+  await button('免费领取 ×2').click();
+  await dismissLevelUp();
+  await button('立即前往观测台开启 →').click();
+  await button('开启卡槽包 ×2').click();
+  await stage.getByText('1 / 2', { exact: true }).waitFor();
+  await dismissLevelUp();
+  await verifyDossier(stage, 'stack');
+  assert.equal((await save()).packEnergy, 0);
+  await button('下一张').click();
+  await button('下一包').click();
+  await page.evaluate(() => { window.surveyNow += 10_000; });
+  await button('单次观测 ×1').click();
+  await stage.getByText('1 / 1', { exact: true }).waitFor();
+  await dismissLevelUp();
+  await page.setViewportSize({ width: 390, height: 760 });
+  await verifyDossier(stage, 'stack');
+  const pill = await button('下一包').boundingBox(), nav = await page.locator('nav').boundingBox();
+  assert.ok(pill.y + pill.height < nav.y, 'mobile next-pack control sits under navigation');
+  const touch = await page.context().newCDPSession(page);
+  await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  const mobileScroll = await scroll.boundingBox();
+  const startX = mobileScroll.x + 50, startY = mobileScroll.y + mobileScroll.height - 45;
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: startX, y: startY }] });
+  for (let step = 1; step <= 8; step++) {
+    await touch.send('Input.dispatchTouchEvent', {
+      type: 'touchMove', touchPoints: [{ x: startX + 13 * step, y: startY - 24 * step }],
+    });
+  }
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForFunction(() => document.querySelector('main .dossier-scroll')?.scrollTop > 60);
+  assert.equal(await stage.getByText('1 / 1', { exact: true }).count(), 1);
+  await touch.detach();
+  await button('下一包').click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await button('GM 模式').click();
+  const gm = stage.locator('section').filter({ hasText: 'GM 模式 · 天文观测科技树卡包' });
+  await gm.waitFor();
+  assert.equal(await gm.locator('button[aria-pressed]').count(), 6);
+  await gm.getByRole('button', { name: /传奇引力波金包/ }).click();
+  assert.equal(await button('十连巡天 ×10').isEnabled(), true);
+  const chests = (await save()).pendingChests;
+  await button('+3 补给箱').click();
+  assert.equal((await save()).pendingChests, chests + 3);
+  await button('补满能量').click();
+  await button('重置市场领取').click();
+  assert.equal((await save()).packEnergy, 20);
+  await button('星域市场').click();
+  assert.equal(await button('免费领取 ×2').isEnabled(), true);
+  await idleRenderer();
+  await sharedRenderer();
+  const closed = new Promise(resolve => page.workers()[0].once('close', resolve));
+  await page.close();
+  await closed;
   assert.deepEqual(errors, []);
-  console.log('Verified static covers, two pulls, persisted binder thumbnails and live-view pause/resume');
+  console.log('Verified unified stack, grid, binder, import, H-R and record dossiers, pole orbit/reset, gestures and mobile controls.');
+  console.log('Verified stock, market, GM, baked covers and persisted thumbnails. One worker/GL context per active document, zero main-thread WebGL contexts, idle frame requests or page errors.');
 } finally {
   await browser?.close();
   await server.close();

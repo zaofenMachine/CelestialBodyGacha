@@ -254,6 +254,20 @@ export interface OceanDetail {
   composition: ChemicalComponent[];
 }
 
+export interface OrbitalDetail {
+  kind: 'planet_orbit' | 'moon_orbit' | 'stellar_hz' | 'rogue';
+  distanceLabel: LocalizedText;
+  distanceDisplay: LocalizedText;
+  orbitalPeriodDisplay?: LocalizedText;
+  hostSummary: LocalizedText;
+  zoneTag: LocalizedText;
+  axialTiltDeg: number;
+  axialTiltDisplay: LocalizedText;
+  escapeVelocityKmS: number;
+  orbitalDistanceAu?: number;
+  synchronousRotationHours?: number;
+}
+
 export interface CompanionSystem {
   kind: 'stellar_system' | 'planetary_system' | 'satellite' | 'solitary';
   planetCount?: number;
@@ -340,6 +354,7 @@ export interface CelestialBody {
   biosphere: BiosphereProfile;
   atmosphereDetail: AtmosphereDetail;
   oceanDetail: OceanDetail;
+  orbitalDetail: OrbitalDetail;
   companions: CompanionSystem;
   anomalies: AnomalyTag[];
   lore?: LocalizedText;
@@ -380,6 +395,7 @@ export interface PackDefinition {
   allowedCategories?: CelestialCategory[];
   allowedSubtypes?: CelestialSubtypeId[];
   civilizationBoost?: number;
+  guaranteeLife?: boolean;
 }
 
 export type RecordKey =
@@ -390,7 +406,7 @@ export type RecordKey =
   | 'maxDensity'
   | 'fastestSpin'
   | 'highestEsi'
-  | 'farthestDistance';
+  | 'deepestOcean';
 
 export interface RecordEntry {
   key: RecordKey;

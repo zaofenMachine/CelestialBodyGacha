@@ -26,11 +26,11 @@ const revision = hash(fingerprints.join('\n'));
 let previous;
 try { previous = JSON.parse(await readFile(manifest, 'utf8')); } catch { /* First build. */ }
 if (!process.argv.includes('--force') && previous?.revision === revision &&
-    Object.keys(previous.files).length === 18 &&
+    Object.keys(previous.files).length === 21 &&
     (await Promise.all(Object.entries(previous.files).map(async ([name, digest]) => {
       try { return hash(await readFile(path.join(out, name))) === digest; } catch { return false; }
     }))).every(Boolean)) {
-  console.log('Verified 18 baked pack covers');
+  console.log('Verified 21 baked pack covers');
 } else {
   const { createServer } = await import('vite');
   const { launchChromium } = await import('./chromium.mjs');

@@ -247,7 +247,7 @@ export function generateBiosphere(params: {
       category === 'star' &&
       subtype !== 'red_supergiant' &&
       subtype !== 'blue_supergiant';
-    const chance = category === 'black_hole' ? 0.015 : eligibleStar ? 0.032 : 0.008;
+    const chance = category === 'black_hole' ? 0.015 : eligibleStar ? 0.055 : 0.008;
     if (dysonRoll > chance) {
       return STERILE_BIOSPHERE;
     }
@@ -301,40 +301,40 @@ export function generateBiosphere(params: {
   let baseLifeChance = 0.14;
   switch (solvent) {
     case 'liquid_water':
-      baseLifeChance = 0.38 + p.esi * 0.34;
+      baseLifeChance = 0.62;
       break;
     case 'supercritical_ocean':
-      baseLifeChance = 0.42;
+      baseLifeChance = 0.52;
       break;
     case 'liquid_ammonia':
-      baseLifeChance = 0.36;
+      baseLifeChance = 0.48;
       break;
     case 'liquid_methane':
-      baseLifeChance = 0.34;
+      baseLifeChance = 0.46;
       break;
     case 'liquid_co2':
-      baseLifeChance = 0.34;
+      baseLifeChance = 0.42;
       break;
     case 'liquid_nitrogen':
-      baseLifeChance = 0.24;
+      baseLifeChance = 0.38;
       break;
     case 'subsurface_water_ammonia':
-      baseLifeChance = 0.28;
+      baseLifeChance = 0.48;
       break;
     case 'sulfuric_cloud':
-      baseLifeChance = 0.24;
+      baseLifeChance = 0.28;
       break;
     case 'gas_cloud_deck':
-      baseLifeChance = subtype === 'sub_neptune' ? 0.26 : subtype === 'brown_dwarf' ? 0.15 : 0.20;
+      baseLifeChance = 0.34;
       break;
     case 'dry_lithic':
-      baseLifeChance = 0.18;
+      baseLifeChance = 0.24;
       break;
     case 'radiosynthetic_vacuum':
       baseLifeChance = 0.10;
       break;
     case 'magma_silicate':
-      baseLifeChance = 0.15;
+      baseLifeChance = 0.22;
       break;
   }
 

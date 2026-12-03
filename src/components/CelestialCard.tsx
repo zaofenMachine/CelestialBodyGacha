@@ -18,19 +18,16 @@ import {
 import type {
   CelestialBody,
   CompactCardRecord,
-  DimensionKey,
   Language,
   RecordKey,
 } from '../types/celestial';
 import {
   CATEGORY_LABELS,
-  DIMENSION_LABELS,
   RARITY_COLORS,
   RECORD_LABELS,
   UI_STRINGS,
   formatCosmicRank,
   formatDensity,
-  formatDistance,
   formatMass,
   formatRadius,
   formatSpinPeriod,
@@ -42,8 +39,6 @@ import { SUBTYPE_MAP } from '../data/taxonomy';
 import { BIOCHEMISTRY_LABELS, LIFE_COMPLEXITY_LABELS, SOLVENT_LABELS } from '../data/biosphere';
 import { previewBodyAtEvolutionProgress } from '../core/generator';
 import { LiveCelestialCanvas } from './LiveCelestialCanvas';
-import { CelestialThumb } from './CelestialThumb';
-import { RadarChart } from './RadarChart';
 import { audioSynth } from '../render/audioSynth';
 
 interface CelestialCardProps {
@@ -57,8 +52,6 @@ interface CelestialCardProps {
   onToggleFavorite?: () => void;
   onShare?: () => void;
   onClose?: () => void;
-  onInspectFull?: () => void;
-  useLiveWebGL?: boolean;
 }
 
 const SCALE_ANCHORS = [
@@ -90,14 +83,11 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
   onToggleFavorite,
   onShare,
   onClose,
-  onInspectFull,
-  useLiveWebGL = true,
 }) => {
   const paused = useGameStore(s => Boolean(s.shareTarget || s.levelUpModal || s.showOddsModal || s.showNamingModal ||
     (mode === 'stack' && s.selectedCard)));
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [tilting, setTilting] = useState(false);
-  const [selectedDim, setSelectedDim] = useState<DimensionKey | null>(null);
   const [showScale, setShowScale] = useState(false);
   const [showEvolution, setShowEvolution] = useState(false);
   const [evoProgress, setEvoProgress] = useState<number>(body.physics.lifeProgress);
@@ -110,20 +100,24 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
     return previewBodyAtEvolutionProgress(body, evoProgress);
   }, [body, evoProgress, isEvolutionModified]);
 
-  const visualIdentity = isEvolutionModified ? body.uid + ':evolution:' + evoProgress : body.uid;
   const activeVisual = evoPreview ? evoPreview.visual : body.visual;
+  const orbital = evoPreview?.orbitalDetail ?? body.orbitalDetail;
   const activePhysics = evoPreview ? evoPreview.physics : body.physics;
   const activeSurvival = evoPreview ? evoPreview.survival : body.survival;
   const activeStageLabel = evoPreview ? evoPreview.stageLabel : body.timeSlice.stageLabel;
 
   const subtypeDef = SUBTYPE_MAP[body.subtype];
+  const bio = body.biosphere;
+  const compMeta = LIFE_COMPLEXITY_LABELS[bio.complexity];
+  const solvMeta = SOLVENT_LABELS[bio.solvent];
+  const chemMeta = BIOCHEMISTRY_LABELS[bio.biochemistry];
   const rarityMeta = RARITY_COLORS[body.rarity];
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === 'touch') return;
     const el = cardRef.current;
     if (!el) return;
-    if ((e.target as HTMLElement).closest('button, input')) {
+    if ((e.target as HTMLElement).closest('canvas, button, input')) {
       el.style.setProperty('--rx', '0deg');
       el.style.setProperty('--ry', '0deg');
       if (tilting) setTilting(false);
@@ -132,8 +126,8 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
     const rect = el.getBoundingClientRect();
     const px = (e.clientX - rect.left) / rect.width;
     const py = (e.clientY - rect.top) / rect.height;
-    const maxY = mode === 'modal' ? 4.5 : 13;
-    const maxX = mode === 'modal' ? 3.5 : 10;
+    const maxY = 4.5;
+    const maxX = 3.5;
     const ry = (px - 0.5) * maxY;
     const rx = (0.5 - py) * maxX;
     el.style.setProperty('--rx', `${rx.toFixed(2)}deg`);
@@ -163,7 +157,7 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
   const isModal = mode === 'modal';
 
   return (
-    <div className={`card-3d-stage relative ${isModal ? 'w-full max-w-[440px]' : 'w-[344px] sm:w-[374px]'}`}>
+    <div className={`card-3d-stage relative w-full ${isModal ? 'max-w-[450px]' : 'max-w-[436px]'}`}>
       <div
         ref={cardRef}
         onPointerMove={handlePointerMove}
@@ -177,35 +171,36 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
         <i className="card-thickness-edge" style={{ '--z': '-2px' } as React.CSSProperties} />
         <i className="card-thickness-edge" style={{ '--z': '-3px' } as React.CSSProperties} />
 
+        {isModal && onClose && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onClose();
+            }}
+            aria-label={pickText(UI_STRINGS.close, lang)}
+            className="absolute top-3 right-3 z-30 w-8 h-8 rounded-full flex items-center justify-center bg-black/60 border border-white/15 text-slate-300 hover:text-white hover:bg-white/15 backdrop-blur-md transition-all cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+
         {/* Inner Specimen Card Body */}
         <div
-          className={`relative rounded-[21px] bg-[#0a0f1e] overflow-hidden flex flex-col ${
-            isModal ? 'max-h-[86vh] overflow-y-auto' : ''
+          className={`dossier-scroll relative rounded-[21px] bg-[#0a0f1e] overflow-x-hidden overflow-y-auto overscroll-contain ${
+            isModal ? 'max-h-[86vh]' : 'h-[calc(100dvh-248px)] sm:h-[calc(100dvh-210px)] max-h-[72vh] sm:max-h-[75vh]'
           }`}
         >
-          {/* Holographic glare sheen overlay */}
-          <div className="card-holo-overlay absolute inset-0 z-20 rounded-[21px]" />
-
-          {/* Top Visual Viewport (Live 60fps WebGL2 or baked thumbnail) */}
-          <div
-            className={`relative w-full ${
-              isModal ? 'h-[230px] sm:h-[250px]' : 'h-[195px]'
-            } bg-[#03050c] shrink-0 overflow-hidden border-b border-white/10`}
-          >
-            {useLiveWebGL ? (
-              <LiveCelestialCanvas visual={activeVisual} previewIdentity={isEvolutionModified ? undefined : body.uid} interactive={isModal} paused={paused} />
-            ) : (
-              <CelestialThumb
-                cacheKey={visualIdentity}
-                visual={activeVisual}
-                size={320}
-                className="w-full h-full"
-                alt={pickText(body.name, lang)}
-              />
-            )}
+          <div className="relative w-full h-[230px] sm:h-[250px] overflow-hidden border-b border-white/10 bg-[#03050c]">
+            <LiveCelestialCanvas
+              visual={activeVisual}
+              previewIdentity={isEvolutionModified ? undefined : body.uid}
+              interactive={true}
+              paused={paused}
+            />
 
             {/* Top-left telemetry badges */}
-            <div className="absolute top-2.5 left-2.5 z-10 flex flex-wrap gap-1.5 pointer-events-none">
+            <div className={`absolute top-2.5 left-2.5 z-10 flex flex-wrap gap-1.5 pointer-events-none ${isModal ? 'right-[120px]' : 'right-[82px]'}`}>
               <span
                 className="font-mono-sci text-[10px] font-bold px-2 py-0.5 rounded-full bg-black/65 border backdrop-blur-md"
                 style={{ color: rarityMeta.hex, borderColor: `${rarityMeta.hex}66` }}
@@ -264,7 +259,7 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
             </div>
 
             {/* Top-right action controls */}
-            <div className="absolute top-2.5 right-2.5 z-30 flex items-center gap-1.5">
+            <div className={`absolute top-2.5 z-20 flex items-center gap-1.5 ${isModal ? 'right-12' : 'right-2.5'}`}>
               {onToggleFavorite && (
                 <button
                   type="button"
@@ -297,19 +292,6 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                   <Share2 className="w-3.5 h-3.5" />
                 </button>
               )}
-              {isModal && onClose && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onClose();
-                  }}
-                  aria-label="Close"
-                  className="w-8 h-8 rounded-full flex items-center justify-center bg-black/60 border border-white/15 text-slate-300 hover:text-white hover:bg-white/15 backdrop-blur-md transition-all cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
             </div>
 
             {/* Bottom-left serial ID & orbital hint */}
@@ -324,12 +306,10 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                   </span>
                 )}
               </div>
-              {isModal && (
-                <span className="text-[10px] text-slate-300/75 bg-black/50 px-2 py-0.5 rounded backdrop-blur-sm flex items-center gap-1">
-                  <Compass className="w-3 h-3" />
-                  {lang === 'zh' ? '自由拖拽看南北极 · 双击重置' : 'Drag over poles · Dbl-click reset'}
-                </span>
-              )}
+              <span className="text-[10px] text-slate-300/75 bg-black/50 px-2 py-0.5 rounded backdrop-blur-sm flex items-center gap-1">
+                <Compass className="w-3 h-3" />
+                {lang === 'zh' ? '自由拖拽看南北极 · 双击重置' : 'Drag over poles · Dbl-click reset'}
+              </span>
             </div>
           </div>
 
@@ -345,7 +325,8 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
           )}
 
           {/* Main Card Content */}
-          <div className="p-3.5 sm:p-4 space-y-3 relative z-10">
+          <div className="relative isolate overflow-hidden p-3.5 sm:p-4 space-y-3">
+            <div className="card-holo-overlay absolute inset-0 z-10" aria-hidden="true" />
             {/* Identity Header */}
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
@@ -452,65 +433,6 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
               </div>
             </div>
 
-            {/* 6-Axis Interactive Radar Chart + Cosmic Percentile Drill-Down */}
-            <div className="rounded-xl bg-slate-900/55 border border-white/8 p-2.5">
-              <div className="flex items-center justify-between px-1 mb-0.5">
-                <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
-                  {lang === 'zh' ? '六维全宇宙评分' : '6-Axis Cosmic Rank'}
-                </span>
-                <span className="text-[10px] text-slate-500">
-                  {pickText(UI_STRINGS.radarHint, lang)}
-                </span>
-              </div>
-              <RadarChart
-                dimensions={body.dimensions}
-                rarity={body.rarity}
-                lang={lang}
-                selectedKey={selectedDim}
-                onSelectAxis={(k) => {
-                  audioSynth.playHoverTick();
-                  setSelectedDim((prev) => (prev === k ? null : k));
-                }}
-                compact={!isModal}
-              />
-
-              {/* Selected Axis Percentile Drill-Down Box */}
-              {selectedDim && (
-                <div className="mt-1.5 rounded-lg bg-slate-950/90 border border-amber-300/30 p-2.5 text-xs space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-white">
-                      {pickText(DIMENSION_LABELS[selectedDim], lang)} ·{' '}
-                      <span
-                        className="font-mono-sci"
-                        style={{ color: RARITY_COLORS[body.dimensions[selectedDim].rarity].hex }}
-                      >
-                        {body.dimensions[selectedDim].score.toFixed(1)} ({body.dimensions[selectedDim].rarity})
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedDim(null);
-                      }}
-                      className="text-slate-400 hover:text-white cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <div className="font-mono-sci text-[11px] text-amber-200">
-                    {formatCosmicRank(body.dimensions[selectedDim].rank, lang)} / 10²⁴ ·{' '}
-                    {lang === 'zh'
-                      ? `超越 ${body.dimensions[selectedDim].percentile.toFixed(4)}% 天体`
-                      : `Top ${(100 - body.dimensions[selectedDim].percentile).toFixed(4)}%`}
-                  </div>
-                  <div className="text-[11px] text-slate-300">
-                    {pickText(body.dimensions[selectedDim].measurement, lang)}
-                  </div>
-                </div>
-              )}
-            </div>
-
             {/* Human Drop-In Survival Assessment */}
             <div className="rounded-xl bg-slate-900/75 border border-white/10 p-2.5 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
@@ -531,91 +453,83 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
               </p>
             </div>
 
-            {/* Exotic Astrobiology & Biosphere Dossier (for all life-bearing worlds!) */}
-            {body.biosphere.hasLife && (() => {
-              const bio = body.biosphere;
-              const compMeta = LIFE_COMPLEXITY_LABELS[bio.complexity];
-              const solvMeta = SOLVENT_LABELS[bio.solvent];
-              const chemMeta = BIOCHEMISTRY_LABELS[bio.biochemistry];
-              return (
-                <div
-                  className="rounded-xl p-3 space-y-2 border"
-                  style={{
-                    background: `linear-gradient(135deg, ${compMeta.color}16 0%, rgba(10, 15, 30, 0.92) 70%)`,
-                    borderColor: `${compMeta.color}55`,
-                  }}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-xs font-bold" style={{ color: compMeta.color }}>
-                      <Dna className="w-3.5 h-3.5 shrink-0" />
-                      <span>{pickText(compMeta.name, lang)}</span>
-                    </div>
-                    {/* 6-pip complexity progression meter (L1–L6 Transcendent) */}
-                    <div className="flex items-center gap-1 shrink-0" title={`Complexity L${bio.complexityLevel}/6`}>
-                      {[1, 2, 3, 4, 5, 6].map((lv) => (
-                        <span
-                          key={lv}
-                          className={`w-2 h-2 ${lv === 6 ? 'rotate-45 rounded-[2px]' : 'rounded-full'}`}
-                          style={{
-                            backgroundColor: lv <= bio.complexityLevel ? compMeta.color : 'rgba(148,163,184,0.22)',
-                            boxShadow: lv <= bio.complexityLevel ? `0 0 ${lv === 6 ? 9 : 6}px ${compMeta.color}` : 'none',
-                          }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Solvent + Biochemistry + Kardashev + Dyson Capture pills */}
-                  <div className="flex flex-wrap gap-1.5 text-[10px]">
-                    <span className="px-2 py-0.5 rounded-md bg-slate-950/75 border border-white/12 text-sky-200 font-medium">
-                      {pickText(solvMeta.name, lang)} ({solvMeta.formula})
-                    </span>
-                    <span className="px-2 py-0.5 rounded-md bg-slate-950/75 border border-white/12 text-emerald-200 font-medium">
-                      {pickText(chemMeta.name, lang)}
-                    </span>
-                    {bio.kardashev !== undefined && (
-                      <span
-                        className={`font-mono-sci px-2 py-0.5 rounded-md font-bold border ${
-                          bio.complexityLevel === 6
-                            ? 'bg-cyan-500/25 border-cyan-300/60 text-cyan-100'
-                            : 'bg-pink-500/20 border-pink-400/45 text-pink-200'
-                        }`}
-                      >
-                        K-{bio.kardashev.toFixed(2)}
-                      </span>
-                    )}
-                    {bio.dysonCoverage !== undefined && (
-                      <span className="font-mono-sci px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-300/50 text-amber-100 font-bold">
-                        {lang === 'zh'
-                          ? `戴森遮蔽 ${Math.round(bio.dysonCoverage * 100)}%`
-                          : `Dyson ${Math.round(bio.dysonCoverage * 100)}%`}
-                      </span>
-                    )}
-                    {bio.civStatus === 'extinct_relic' && (
-                      <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/40 text-amber-200">
-                        {lang === 'zh' ? '沉寂遗迹' : 'Silent Relic'}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="text-xs font-bold text-white">
-                    {pickText(bio.archetypeName, lang)}
-                  </div>
-                  <p className="text-[11px] text-slate-300 leading-relaxed">
-                    {pickText(bio.ecologySummary, lang)}
-                  </p>
-                  {isModal && (
-                    <div className="text-[10px] font-mono-sci text-slate-400 pt-1 border-t border-white/8">
-                      <span className="text-slate-300">{lang === 'zh' ? '光谱特征：' : 'Biosignature: '}</span>
-                      {pickText(bio.biosignature, lang)}
-                    </div>
-                  )}
+            {/* Biosphere dossier */}
+            <div
+              className="rounded-xl p-3 space-y-2 border"
+              style={{
+                background: `linear-gradient(135deg, ${compMeta.color}16 0%, rgba(10, 15, 30, 0.92) 70%)`,
+                borderColor: `${compMeta.color}55`,
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold" style={{ color: compMeta.color }}>
+                  <Dna className="w-3.5 h-3.5 shrink-0" />
+                  <span>{pickText(compMeta.name, lang)}</span>
                 </div>
-              );
-            })()}
+                {/* 6-pip complexity progression meter (L1–L6 Transcendent) */}
+                <div className="flex items-center gap-1 shrink-0" title={`Complexity L${bio.complexityLevel}/6`}>
+                  {[1, 2, 3, 4, 5, 6].map((lv) => (
+                    <span
+                      key={lv}
+                      className={`w-2 h-2 ${lv === 6 ? 'rotate-45 rounded-[2px]' : 'rounded-full'}`}
+                      style={{
+                        backgroundColor: lv <= bio.complexityLevel ? compMeta.color : 'rgba(148,163,184,0.22)',
+                        boxShadow: lv <= bio.complexityLevel ? `0 0 ${lv === 6 ? 9 : 6}px ${compMeta.color}` : 'none',
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              {/* Solvent + Biochemistry + Kardashev + Dyson Capture pills */}
+              {bio.hasLife && <div className="flex flex-wrap gap-1.5 text-[10px]">
+                <span className="px-2 py-0.5 rounded-md bg-slate-950/75 border border-white/12 text-sky-200 font-medium">
+                  {pickText(solvMeta.name, lang)} ({solvMeta.formula})
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-slate-950/75 border border-white/12 text-emerald-200 font-medium">
+                  {pickText(chemMeta.name, lang)}
+                </span>
+                {bio.kardashev !== undefined && (
+                  <span
+                    className={`font-mono-sci px-2 py-0.5 rounded-md font-bold border ${
+                      bio.complexityLevel === 6
+                        ? 'bg-cyan-500/25 border-cyan-300/60 text-cyan-100'
+                        : 'bg-pink-500/20 border-pink-400/45 text-pink-200'
+                    }`}
+                  >
+                    K-{bio.kardashev.toFixed(2)}
+                  </span>
+                )}
+                {bio.dysonCoverage !== undefined && (
+                  <span className="font-mono-sci px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-300/50 text-amber-100 font-bold">
+                    {lang === 'zh'
+                      ? `戴森遮蔽 ${Math.round(bio.dysonCoverage * 100)}%`
+                      : `Dyson ${Math.round(bio.dysonCoverage * 100)}%`}
+                  </span>
+                )}
+                {bio.civStatus === 'extinct_relic' && (
+                  <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/40 text-amber-200">
+                    {lang === 'zh' ? '沉寂遗迹' : 'Silent Relic'}
+                  </span>
+                )}
+              </div>}
+
+              {bio.hasLife && <div className="text-xs font-bold text-white">
+                {pickText(bio.archetypeName, lang)}
+              </div>}
+              <p className="text-[11px] text-slate-300 leading-relaxed">
+                {pickText(bio.ecologySummary, lang)}
+              </p>
+              <div className="text-[10px] font-mono-sci text-slate-400 pt-1 border-t border-white/8">
+                <span className="text-slate-300">{lang === 'zh' ? '光谱特征：' : 'Biosignature: '}</span>
+                {pickText(bio.biosignature, lang)}
+              </div>
+            </div>
 
             {/* Anomalies & Civilization Spark Pills */}
-            {body.anomalies.length > 0 && (
+            {body.anomalies.length === 0 ? (
+              <p className="text-[11px] text-slate-400">{lang === 'zh' ? '未观测到物理奇观' : 'No anomalous traits detected'}</p>
+            ) : (
               <div className="space-y-1.5">
                 <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
                   {pickText(UI_STRINGS.anomaliesTitle, lang)}
@@ -644,388 +558,343 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                     );
                   })}
                 </div>
-                {isModal && (
-                  <div className="space-y-1 pt-0.5">
-                    {body.anomalies.map((tag) => (
-                      <p key={`${tag.id}-desc`} className="text-[11px] text-slate-400 leading-snug">
-                        • <span className="text-slate-200">{pickText(tag.name, lang)}:</span>{' '}
-                        {pickText(tag.description, lang)}
-                      </p>
-                    ))}
-                  </div>
-                )}
+                <div className="space-y-1 pt-0.5">
+                  {body.anomalies.map((tag) => (
+                    <p key={`${tag.id}-desc`} className="text-[11px] text-slate-400 leading-snug">
+                      • <span className="text-slate-200">{pickText(tag.name, lang)}:</span>{' '}
+                      {pickText(tag.description, lang)}
+                    </p>
+                  ))}
+                </div>
               </div>
             )}
 
-            {/* Modal-only deep astrophysics telemetry, Scale Comparator, Evolution Scrubber & Lore */}
-            {isModal && (
-              <>
-                {/* Physical Telemetry Readout Grid */}
-                <div className="grid grid-cols-2 gap-2 text-[11px]">
-                  <div className="rounded-lg bg-slate-950/75 border border-white/8 px-2.5 py-2">
-                    <div className="text-slate-400">{lang === 'zh' ? '质量' : 'Mass'}</div>
-                    <div className="font-mono-sci text-slate-100 font-semibold mt-0.5">
-                      {formatMass(
-                        activePhysics.massKg,
-                        activePhysics.massEarth,
-                        activePhysics.massSolar,
-                        lang,
-                      )}
-                    </div>
-                  </div>
-                  <div className="rounded-lg bg-slate-950/75 border border-white/8 px-2.5 py-2">
-                    <div className="text-slate-400">{lang === 'zh' ? '半径' : 'Radius'}</div>
-                    <div className="font-mono-sci text-slate-100 font-semibold mt-0.5">
-                      {formatRadius(activePhysics.radiusKm, lang)}
-                    </div>
-                  </div>
-                  <div className="rounded-lg bg-slate-950/75 border border-white/8 px-2.5 py-2">
-                    <div className="text-slate-400">{lang === 'zh' ? '表面温度' : 'Temperature'}</div>
-                    <div className="font-mono-sci text-slate-100 font-semibold mt-0.5">
-                      {formatTemp(activePhysics.surfaceTempK)}
-                    </div>
-                  </div>
-                  <div className="rounded-lg bg-slate-950/75 border border-white/8 px-2.5 py-2">
-                    <div className="text-slate-400">{lang === 'zh' ? '距地距离' : 'Distance'}</div>
-                    <div className="font-mono-sci text-slate-100 font-semibold mt-0.5">
-                      {formatDistance(activePhysics.distanceLy, lang)}
-                    </div>
-                  </div>
-                  <div className="rounded-lg bg-slate-950/75 border border-white/8 px-2.5 py-2">
-                    <div className="text-slate-400">{lang === 'zh' ? '密度 / 重力' : 'Density / Gravity'}</div>
-                    <div className="font-mono-sci text-slate-100 font-semibold mt-0.5">
-                      {formatDensity(activePhysics.densityGcm3)} · {activePhysics.surfaceGravityG.toFixed(2)}g
-                    </div>
-                  </div>
-                  <div className="rounded-lg bg-slate-950/75 border border-white/8 px-2.5 py-2">
-                    <div className="text-slate-400">{lang === 'zh' ? '自转 / ESI' : 'Spin / ESI'}</div>
-                    <div className="font-mono-sci text-slate-100 font-semibold mt-0.5">
-                      {formatSpinPeriod(activePhysics.rotationPeriodHours, lang)} · ESI{' '}
-                      {activePhysics.esi.toFixed(2)}
-                    </div>
-                  </div>
+            <dl className="grid grid-cols-2 gap-2 text-[11px]">
+              {[
+                [lang === 'zh' ? '质量' : 'Mass', formatMass(activePhysics.massKg, activePhysics.massEarth, activePhysics.massSolar, lang)],
+                [lang === 'zh' ? '半径' : 'Radius', formatRadius(activePhysics.radiusKm, lang)],
+                [lang === 'zh' ? '表面温度' : 'Temperature', formatTemp(activePhysics.surfaceTempK), 'ESI ' + activePhysics.esi.toFixed(2)],
+                [pickText(orbital.distanceLabel, lang), pickText(orbital.distanceDisplay, lang),
+                  [orbital.orbitalPeriodDisplay && pickText(orbital.orbitalPeriodDisplay, lang), pickText(orbital.zoneTag, lang)].filter(Boolean).join(' · ')],
+                [lang === 'zh' ? '密度 / 重力' : 'Density / Gravity', formatDensity(activePhysics.densityGcm3),
+                  activePhysics.surfaceGravityG.toLocaleString(lang, { maximumSignificantDigits: 3 }) + ' g'],
+                [lang === 'zh' ? '逃逸速度' : 'Escape velocity',
+                  orbital.escapeVelocityKmS.toLocaleString(lang, { maximumSignificantDigits: 4 }) + ' km/s'],
+                [lang === 'zh' ? '自转 / 轴倾角' : 'Spin / Axial tilt', formatSpinPeriod(activePhysics.rotationPeriodHours, lang),
+                  pickText(orbital.axialTiltDisplay, lang)],
+                [orbital.kind === 'stellar_hz' ? (lang === 'zh' ? '星系邻域' : 'Galactic neighborhood')
+                  : (lang === 'zh' ? '母体系统' : 'Host system'), pickText(orbital.hostSummary, lang)],
+              ].map(([label, value, detail]) => (
+                <div key={label} className="rounded-lg bg-slate-950/75 border border-white/8 px-2.5 py-2">
+                  <dt className="text-slate-400">{label}</dt>
+                  <dd className="font-mono-sci text-slate-100 font-semibold mt-0.5">{value}</dd>
+                  {detail && <dd className="text-[10px] text-sky-200/85 mt-0.5">{detail}</dd>}
                 </div>
+              ))}
+            </dl>
 
-                {/* System & Companion Hierarchy (Star -> Planets, Planet -> Moons, Moon -> Parent) */}
-                <div className="rounded-xl bg-slate-950/80 border border-indigo-400/25 p-3 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-200">
-                      <Orbit className="w-3.5 h-3.5 text-indigo-300" />
-                      <span>
-                        {body.companions.kind === 'stellar_system'
-                          ? lang === 'zh'
-                            ? '行星系与伴星'
-                            : 'Planetary System'
-                          : body.companions.kind === 'planetary_system'
-                            ? lang === 'zh'
-                              ? '天然卫星系统'
-                              : 'Satellite System'
-                            : body.companions.kind === 'satellite'
-                              ? lang === 'zh'
-                                ? '所属主星'
-                                : 'Parent World'
-                              : lang === 'zh'
-                                ? '伴随天体'
-                                : 'Orbital Companions'}
-                      </span>
-                    </div>
-                    <span className="font-mono-sci text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-100 border border-indigo-400/35">
-                      {body.companions.kind === 'stellar_system'
+            {/* System & Companion Hierarchy (Star -> Planets, Planet -> Moons, Moon -> Parent) */}
+            <div className="rounded-xl bg-slate-950/80 border border-indigo-400/25 p-3 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-200">
+                  <Orbit className="w-3.5 h-3.5 text-indigo-300" />
+                  <span>
+                    {body.companions.kind === 'stellar_system'
+                      ? lang === 'zh'
+                        ? '行星系与伴星'
+                        : 'Planetary System'
+                      : body.companions.kind === 'planetary_system'
                         ? lang === 'zh'
-                          ? `${body.companions.planetCount ?? 0} 颗行星`
-                          : `${body.companions.planetCount ?? 0} Planet(s)`
-                        : body.companions.kind === 'planetary_system'
+                          ? '天然卫星系统'
+                          : 'Satellite System'
+                        : body.companions.kind === 'satellite'
                           ? lang === 'zh'
-                            ? `${body.companions.moonCount ?? 0} 颗卫星`
-                            : `${body.companions.moonCount ?? 0} Moon(s)`
-                          : body.companions.kind === 'satellite' && body.companions.parentName
-                            ? `${lang === 'zh' ? '绕行 ' : 'Orbits '}${pickText(body.companions.parentName, lang)}`
-                            : body.companions.moonCount
-                              ? lang === 'zh'
-                                ? `${body.companions.moonCount} 颗伴星`
-                                : `${body.companions.moonCount} Moonlet`
-                              : lang === 'zh'
-                                ? '孤立天体'
-                                : 'Solitary'}
-                    </span>
-                  </div>
-                  {body.companions.note && (
-                    <p className="text-[11px] text-slate-300">{pickText(body.companions.note, lang)}</p>
-                  )}
-                </div>
-
-                {/* Detailed Atmosphere Composition & Pressure */}
-                <div className="rounded-xl bg-slate-950/80 border border-sky-400/20 p-3 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-200">
-                      <Wind className="w-3.5 h-3.5 text-sky-300" />
-                      <span>{lang === 'zh' ? '大气层与气体成分' : 'Atmosphere & Gas Mix'}</span>
-                    </div>
-                    <span className="font-mono-sci text-[11px] font-bold text-sky-100">
-                      {body.atmosphereDetail.hasAtmosphere
-                        ? body.atmosphereDetail.pressureAtm >= 100
-                          ? `${Math.round(body.atmosphereDetail.pressureAtm).toLocaleString()} atm`
-                          : body.atmosphereDetail.pressureAtm >= 0.01
-                            ? `${body.atmosphereDetail.pressureAtm.toFixed(2)} atm`
-                            : `${body.atmosphereDetail.pressureAtm.toExponential(1)} atm`
-                        : lang === 'zh'
-                          ? '近真空'
-                          : 'Vacuum'}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-300">
-                    {pickText(body.atmosphereDetail.summary, lang)}
-                    {body.atmosphereDetail.scaleHeightKm > 0 && (
-                      <span className="font-mono-sci text-slate-400">
-                        {' '}
-                        · {lang === 'zh' ? '标高' : 'Scale H'} {body.atmosphereDetail.scaleHeightKm} km
-                      </span>
-                    )}
-                  </p>
-                  {body.atmosphereDetail.composition.length > 0 && (
-                    <>
-                      <div className="h-2 rounded-full overflow-hidden flex bg-slate-800">
-                        {body.atmosphereDetail.composition.map((c) => (
-                          <div
-                            key={c.formula}
-                            style={{ width: `${Math.max(2, c.percent)}%`, backgroundColor: c.color }}
-                            title={`${c.formula} ${c.percent}%`}
-                          />
-                        ))}
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {body.atmosphereDetail.composition.map((c) => (
-                          <span
-                            key={c.formula}
-                            className="font-mono-sci text-[10px] px-2 py-0.5 rounded-md bg-slate-900/90 border border-white/10 text-slate-200 flex items-center gap-1"
-                          >
-                            <span
-                              className="w-1.5 h-1.5 rounded-full shrink-0"
-                              style={{ backgroundColor: c.color }}
-                            />
-                            <span>{c.formula}</span>
-                            <span className="text-slate-400">{c.percent}%</span>
-                          </span>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                {/* Detailed Ocean Composition, Depth & Coverage */}
-                {(body.category === 'terrestrial' || body.oceanDetail.hasOcean) && (
-                  <div
-                    className={`rounded-xl bg-slate-950/80 border p-3 space-y-2 ${
-                      body.visual.supercriticalSheen > 0.05 ? 'border-fuchsia-400/40' : 'border-cyan-400/20'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div
-                        className={`flex items-center gap-1.5 text-xs font-semibold ${
-                          body.visual.supercriticalSheen > 0.05 ? 'text-fuchsia-200' : 'text-cyan-200'
-                        }`}
-                      >
-                        <Waves
-                          className={`w-3.5 h-3.5 ${
-                            body.visual.supercriticalSheen > 0.05 ? 'text-fuchsia-300' : 'text-cyan-300'
-                          }`}
-                        />
-                        <span>
-                          {body.visual.supercriticalSheen > 0.05
-                            ? lang === 'zh'
-                              ? '超临界流体海洋与深度'
-                              : 'Supercritical Fluid Ocean'
-                            : body.oceanDetail.isSubsurface
-                              ? lang === 'zh'
-                                ? '冰下海洋与深度'
-                                : 'Subsurface Ocean & Depth'
-                              : lang === 'zh'
-                                ? '海洋成分与深度'
-                                : 'Ocean Chemistry & Depth'}
-                        </span>
-                      </div>
-                      <span className="font-mono-sci text-[11px] font-bold text-cyan-100">
-                        {body.oceanDetail.hasOcean
-                          ? lang === 'zh'
-                            ? `均深 ${body.oceanDetail.avgDepthKm} km · 覆盖 ${body.oceanDetail.coveragePercent}%`
-                            : `Avg ${body.oceanDetail.avgDepthKm} km · ${body.oceanDetail.coveragePercent}%`
+                            ? '所属主星'
+                            : 'Parent World'
                           : lang === 'zh'
-                            ? '无液态海'
-                            : 'Dry'}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-300">
-                      {pickText(body.oceanDetail.summary, lang)}
-                      {body.oceanDetail.hasOcean && body.oceanDetail.maxDepthKm > 0 && (
-                        <span className="font-mono-sci text-slate-400">
-                          {' '}
-                          · {lang === 'zh' ? '最深' : 'Max'} {body.oceanDetail.maxDepthKm} km
-                        </span>
-                      )}
-                    </p>
-                    {body.oceanDetail.composition.length > 0 && (
-                      <>
-                        <div className="h-2 rounded-full overflow-hidden flex bg-slate-800">
-                          {body.oceanDetail.composition.map((c) => (
-                            <div
-                              key={c.formula}
-                              style={{ width: `${Math.max(2, c.percent)}%`, backgroundColor: c.color }}
-                              title={`${c.formula} ${c.percent}%`}
-                            />
-                          ))}
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {body.oceanDetail.composition.map((c) => (
-                            <span
-                              key={c.formula}
-                              className="font-mono-sci text-[10px] px-2 py-0.5 rounded-md bg-slate-900/90 border border-white/10 text-slate-200 flex items-center gap-1"
-                            >
-                              <span
-                                className="w-1.5 h-1.5 rounded-full shrink-0"
-                                style={{ backgroundColor: c.color }}
-                              />
-                              <span>{c.formula}</span>
-                              <span className="text-slate-400">{c.percent}%</span>
-                            </span>
-                          ))}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )}
-
-                {/* Interactive Creative Tool Toggles: Cosmic Scale Comparator & Evolution Time Machine */}
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      audioSynth.playHoverTick();
-                      setShowScale((v) => !v);
-                    }}
-                    className={`flex-1 py-2 px-3 rounded-xl text-xs font-medium border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                      showScale
-                        ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
-                        : 'bg-slate-900/70 border-white/10 text-slate-300 hover:border-white/25'
-                    }`}
-                  >
-                    <Ruler className="w-3.5 h-3.5" />
-                    {pickText(UI_STRINGS.scaleComparator, lang)}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      audioSynth.playHoverTick();
-                      setShowEvolution((v) => !v);
-                    }}
-                    className={`flex-1 py-2 px-3 rounded-xl text-xs font-medium border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                      showEvolution
-                        ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                        : 'bg-slate-900/70 border-white/10 text-slate-300 hover:border-white/25'
-                    }`}
-                  >
-                    <Clock className="w-3.5 h-3.5" />
-                    {pickText(UI_STRINGS.evolutionScrubber, lang)}
-                  </button>
+                            ? '伴随天体'
+                            : 'Orbital Companions'}
+                  </span>
                 </div>
+                <span className="font-mono-sci text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-100 border border-indigo-400/35">
+                  {body.companions.kind === 'stellar_system'
+                    ? lang === 'zh'
+                      ? `${body.companions.planetCount ?? 0} 颗行星`
+                      : `${body.companions.planetCount ?? 0} Planet(s)`
+                    : body.companions.kind === 'planetary_system'
+                      ? lang === 'zh'
+                        ? `${body.companions.moonCount ?? 0} 颗卫星`
+                        : `${body.companions.moonCount ?? 0} Moon(s)`
+                      : body.companions.kind === 'satellite' && body.companions.parentName
+                        ? `${lang === 'zh' ? '绕行 ' : 'Orbits '}${pickText(body.companions.parentName, lang)}`
+                        : body.companions.moonCount
+                          ? lang === 'zh'
+                            ? `${body.companions.moonCount} 颗伴星`
+                            : `${body.companions.moonCount} Moonlet`
+                          : lang === 'zh'
+                            ? '孤立天体'
+                            : 'Solitary'}
+                </span>
+              </div>
+              {body.companions.note && (
+                <p className="text-[11px] text-slate-300">{pickText(body.companions.note, lang)}</p>
+              )}
+            </div>
 
-                {/* Cosmic Scale Comparator Panel */}
-                {showScale && (
-                  <div className="rounded-xl bg-slate-950/85 border border-sky-400/25 p-3 space-y-2.5">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-sky-200 font-semibold">
-                        {lang === 'zh' ? '对数尺度标尺 (km)' : 'Logarithmic Radius Scale'}
-                      </span>
-                      <span className="font-mono-sci text-slate-300">
-                        {(activePhysics.radiusKm / 6371).toExponential(2)} R⊕
-                      </span>
-                    </div>
-                    <div className="relative h-10 flex items-center">
-                      <div className="w-full h-1.5 rounded-full bg-slate-800 relative">
-                        {SCALE_ANCHORS.map((a) => (
-                          <div
-                            key={a.key}
-                            style={{ left: `${logToPercent(a.radiusKm)}%` }}
-                            className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
-                          >
-                            <div className="w-1.5 h-3 rounded-full bg-slate-500" />
-                            <span className="text-[9px] text-slate-400 mt-4 whitespace-nowrap">
-                              {lang === 'zh' ? a.zh : a.en}
-                            </span>
-                          </div>
-                        ))}
-                        {/* Current celestial body marker */}
-                        <div
-                          style={{
-                            left: `${logToPercent(activePhysics.radiusKm)}%`,
-                            backgroundColor: rarityMeta.hex,
-                            boxShadow: `0 0 12px ${rarityMeta.hex}`,
-                          }}
-                          className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full border-2 border-white transition-all duration-300"
+            {/* Detailed Atmosphere Composition & Pressure */}
+            <div className="rounded-xl bg-slate-950/80 border border-sky-400/20 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-200">
+                  <Wind className="w-3.5 h-3.5 text-sky-300" />
+                  <span>{lang === 'zh' ? '大气层与气体成分' : 'Atmosphere & Gas Mix'}</span>
+                </div>
+                <span className="font-mono-sci text-[11px] font-bold text-sky-100">
+                  {body.atmosphereDetail.hasAtmosphere
+                    ? body.atmosphereDetail.pressureAtm >= 100
+                      ? `${Math.round(body.atmosphereDetail.pressureAtm).toLocaleString()} atm`
+                      : body.atmosphereDetail.pressureAtm >= 0.01
+                        ? `${body.atmosphereDetail.pressureAtm.toFixed(2)} atm`
+                        : `${body.atmosphereDetail.pressureAtm.toExponential(1)} atm`
+                    : lang === 'zh'
+                      ? '近真空'
+                      : 'Vacuum'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300">
+                {pickText(body.atmosphereDetail.summary, lang)}
+                {body.atmosphereDetail.scaleHeightKm > 0 && (
+                  <span className="font-mono-sci text-slate-400">
+                    {' '}
+                    · {lang === 'zh' ? '标高' : 'Scale H'} {body.atmosphereDetail.scaleHeightKm} km
+                  </span>
+                )}
+              </p>
+              {body.atmosphereDetail.composition.length > 0 && (
+                <>
+                  <div className="h-2 rounded-full overflow-hidden flex bg-slate-800">
+                    {body.atmosphereDetail.composition.map((c) => (
+                      <div
+                        key={c.formula}
+                        style={{ width: `${Math.max(2, c.percent)}%`, backgroundColor: c.color }}
+                        title={`${c.formula} ${c.percent}%`}
+                      />
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {body.atmosphereDetail.composition.map((c) => (
+                      <span
+                        key={c.formula}
+                        className="font-mono-sci text-[10px] px-2 py-0.5 rounded-md bg-slate-900/90 border border-white/10 text-slate-200 flex items-center gap-1"
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                          style={{ backgroundColor: c.color }}
                         />
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Cosmic Time Machine Evolution Scrubber */}
-                {showEvolution && (
-                  <div className="rounded-xl bg-slate-950/85 border border-amber-400/30 p-3 space-y-2">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-amber-200 font-semibold">
-                        {lang === 'zh' ? '拖动推演该天体的过去与未来（实时着色器）' : 'Scrub cosmic past & future (live shader)'}
+                        <span>{c.formula}</span>
+                        <span className="text-slate-400">{c.percent}%</span>
                       </span>
-                      {isEvolutionModified && (
-                        <button
-                          type="button"
-                          onClick={() => setEvoProgress(body.physics.lifeProgress)}
-                          className="text-amber-300 hover:text-amber-100 flex items-center gap-1 cursor-pointer"
-                        >
-                          <RotateCcw className="w-3 h-3" />
-                          {pickText(UI_STRINGS.resetSlice, lang)}
-                        </button>
-                      )}
-                    </div>
-                    <input
-                      type="range"
-                      min={0.01}
-                      max={0.99}
-                      step={0.01}
-                      value={evoProgress}
-                      onChange={(e) => setEvoProgress(Number(e.target.value))}
-                      className="w-full accent-amber-400 cursor-pointer"
-                    />
-                    <div className="flex justify-between font-mono-sci text-[10px] text-slate-400">
-                      <span>{lang === 'zh' ? '诞生初期' : 'Birth'}</span>
-                      <span className="text-amber-200">{Math.round(evoProgress * 100)}%</span>
-                      <span>{lang === 'zh' ? '演化终末' : 'Endgame'}</span>
-                    </div>
+                    ))}
                   </div>
-                )}
+                </>
+              )}
+            </div>
 
-                {/* Real Catalog Astronomy Lore */}
-                {body.lore && (
-                  <div className="rounded-xl bg-amber-500/8 border border-amber-300/20 p-3 text-xs text-slate-200 leading-relaxed">
-                    <div className="text-[10px] uppercase tracking-wider text-amber-300/90 font-semibold mb-1">
-                      {lang === 'zh' ? '天文档案' : 'Astronomical Dossier'}
-                    </div>
-                    {pickText(body.lore, lang)}
+            {/* Detailed Ocean Composition, Depth & Coverage */}
+            <div
+              className={`rounded-xl bg-slate-950/80 border p-3 space-y-2 ${
+                body.visual.supercriticalSheen > 0.05 ? 'border-fuchsia-400/40' : 'border-cyan-400/20'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div
+                  className={`flex items-center gap-1.5 text-xs font-semibold ${
+                    body.visual.supercriticalSheen > 0.05 ? 'text-fuchsia-200' : 'text-cyan-200'
+                  }`}
+                >
+                  <Waves
+                    className={`w-3.5 h-3.5 ${
+                      body.visual.supercriticalSheen > 0.05 ? 'text-fuchsia-300' : 'text-cyan-300'
+                    }`}
+                  />
+                  <span>
+                    {body.visual.supercriticalSheen > 0.05
+                      ? lang === 'zh'
+                        ? '超临界流体海洋与深度'
+                        : 'Supercritical Fluid Ocean'
+                      : body.oceanDetail.isSubsurface
+                        ? lang === 'zh'
+                          ? '冰下海洋与深度'
+                          : 'Subsurface Ocean & Depth'
+                        : lang === 'zh'
+                          ? '海洋成分与深度'
+                          : 'Ocean Chemistry & Depth'}
+                  </span>
+                </div>
+                <span className="font-mono-sci text-[11px] font-bold text-cyan-100">
+                  {body.oceanDetail.hasOcean
+                    ? lang === 'zh'
+                      ? `均深 ${body.oceanDetail.avgDepthKm} km · 覆盖 ${body.oceanDetail.coveragePercent}%`
+                      : `Avg ${body.oceanDetail.avgDepthKm} km · ${body.oceanDetail.coveragePercent}%`
+                    : lang === 'zh'
+                      ? '无液态海'
+                      : 'Dry'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300">
+                {pickText(body.oceanDetail.summary, lang)}
+                {body.oceanDetail.hasOcean && body.oceanDetail.maxDepthKm > 0 && (
+                  <span className="font-mono-sci text-slate-400">
+                    {' '}
+                    · {lang === 'zh' ? '最深' : 'Max'} {body.oceanDetail.maxDepthKm} km
+                  </span>
+                )}
+              </p>
+              {body.oceanDetail.composition.length > 0 && (
+                <>
+                  <div className="h-2 rounded-full overflow-hidden flex bg-slate-800">
+                    {body.oceanDetail.composition.map((c) => (
+                      <div
+                        key={c.formula}
+                        style={{ width: `${Math.max(2, c.percent)}%`, backgroundColor: c.color }}
+                        title={`${c.formula} ${c.percent}%`}
+                      />
+                    ))}
                   </div>
-                )}
-              </>
-            )}
+                  <div className="flex flex-wrap gap-1.5">
+                    {body.oceanDetail.composition.map((c) => (
+                      <span
+                        key={c.formula}
+                        className="font-mono-sci text-[10px] px-2 py-0.5 rounded-md bg-slate-900/90 border border-white/10 text-slate-200 flex items-center gap-1"
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                          style={{ backgroundColor: c.color }}
+                        />
+                        <span>{c.formula}</span>
+                        <span className="text-slate-400">{c.percent}%</span>
+                      </span>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
 
-            {/* In stack mode, offer quick "Inspect Full Telemetry" button */}
-            {!isModal && onInspectFull && (
+            {/* Interactive Creative Tool Toggles: Cosmic Scale Comparator & Evolution Time Machine */}
+            <div className="flex gap-2">
               <button
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onInspectFull();
+                onClick={() => {
+                  audioSynth.playHoverTick();
+                  setShowScale((v) => !v);
                 }}
-                className="w-full py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-slate-300 hover:text-white transition-colors cursor-pointer"
+                className={`flex-1 py-2 px-3 rounded-xl text-xs font-medium border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  showScale
+                    ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+                    : 'bg-slate-900/70 border-white/10 text-slate-300 hover:border-white/25'
+                }`}
               >
-                {lang === 'zh' ? '查看完整实时 3D 档案 · 尺度对比 · 演化推演' : 'Open Full Live 3D Dossier · Scale · Evolution'}
+                <Ruler className="w-3.5 h-3.5" />
+                {pickText(UI_STRINGS.scaleComparator, lang)}
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  audioSynth.playHoverTick();
+                  setShowEvolution((v) => !v);
+                }}
+                className={`flex-1 py-2 px-3 rounded-xl text-xs font-medium border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  showEvolution
+                    ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                    : 'bg-slate-900/70 border-white/10 text-slate-300 hover:border-white/25'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                {pickText(UI_STRINGS.evolutionScrubber, lang)}
+              </button>
+            </div>
+
+            {/* Cosmic Scale Comparator Panel */}
+            {showScale && (
+              <div className="rounded-xl bg-slate-950/85 border border-sky-400/25 p-3 space-y-2.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-sky-200 font-semibold">
+                    {lang === 'zh' ? '对数尺度标尺 (km)' : 'Logarithmic Radius Scale'}
+                  </span>
+                  <span className="font-mono-sci text-slate-300">
+                    {(activePhysics.radiusKm / 6371).toExponential(2)} R⊕
+                  </span>
+                </div>
+                <div className="relative h-10 flex items-center">
+                  <div className="w-full h-1.5 rounded-full bg-slate-800 relative">
+                    {SCALE_ANCHORS.map((a) => (
+                      <div
+                        key={a.key}
+                        style={{ left: `${logToPercent(a.radiusKm)}%` }}
+                        className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
+                      >
+                        <div className="w-1.5 h-3 rounded-full bg-slate-500" />
+                        <span className="text-[9px] text-slate-400 mt-4 whitespace-nowrap">
+                          {lang === 'zh' ? a.zh : a.en}
+                        </span>
+                      </div>
+                    ))}
+                    {/* Current celestial body marker */}
+                    <div
+                      style={{
+                        left: `${logToPercent(activePhysics.radiusKm)}%`,
+                        backgroundColor: rarityMeta.hex,
+                        boxShadow: `0 0 12px ${rarityMeta.hex}`,
+                      }}
+                      className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full border-2 border-white transition-all duration-300"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Cosmic Time Machine Evolution Scrubber */}
+            {showEvolution && (
+              <div className="rounded-xl bg-slate-950/85 border border-amber-400/30 p-3 space-y-2">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-amber-200 font-semibold">
+                    {lang === 'zh' ? '拖动推演该天体的过去与未来（实时着色器）' : 'Scrub cosmic past & future (live shader)'}
+                  </span>
+                  {isEvolutionModified && (
+                    <button
+                      type="button"
+                      onClick={() => setEvoProgress(body.physics.lifeProgress)}
+                      className="text-amber-300 hover:text-amber-100 flex items-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      {pickText(UI_STRINGS.resetSlice, lang)}
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="range"
+                  min={0.01}
+                  max={0.99}
+                  step={0.01}
+                  value={evoProgress}
+                  onChange={(e) => setEvoProgress(Number(e.target.value))}
+                  className="w-full accent-amber-400 cursor-pointer"
+                />
+                <div className="flex justify-between font-mono-sci text-[10px] text-slate-400">
+                  <span>{lang === 'zh' ? '诞生初期' : 'Birth'}</span>
+                  <span className="text-amber-200">{Math.round(evoProgress * 100)}%</span>
+                  <span>{lang === 'zh' ? '演化终末' : 'Endgame'}</span>
+                </div>
+              </div>
+            )}
+
+            {/* Real Catalog Astronomy Lore */}
+            {body.lore && (
+              <div className="rounded-xl bg-amber-500/8 border border-amber-300/20 p-3 text-xs text-slate-200 leading-relaxed">
+                <div className="text-[10px] uppercase tracking-wider text-amber-300/90 font-semibold mb-1">
+                  {lang === 'zh' ? '天文档案' : 'Astronomical Dossier'}
+                </div>
+                {pickText(body.lore, lang)}
+              </div>
             )}
           </div>
         </div>

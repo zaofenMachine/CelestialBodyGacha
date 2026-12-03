@@ -28,7 +28,7 @@ out vec4 fragColor;
 uniform vec2 uResolution;
 uniform float uTime;
 uniform int uType;
-uniform vec2 uOrbit;      // yaw (full 360), pitch (-1.53..+1.53 rad over poles!)
+uniform vec2 uOrbit;      // yaw and pitch in radians
 uniform float uZoom;
 uniform float uSeed;
 
@@ -1454,7 +1454,7 @@ void main() {
   // TRUE 3D FULL SPHERICAL ORBIT CAMERA — drag vertically right over North & South Poles,
   // and horizontally 360° around both day and night hemispheres!
   float camDist = 2.85;
-  float pitch = clamp(uOrbit.y, -1.53, 1.53);
+  float pitch = uOrbit.y;
   float yaw = uOrbit.x;
   vec3 ro = vec3(
     camDist * cos(pitch) * sin(yaw),
@@ -1462,8 +1462,8 @@ void main() {
     camDist * cos(pitch) * cos(yaw)
   );
   vec3 camForward = normalize(-ro);
-  vec3 worldUp = vec3(0.0, 1.0, 0.0);
-  vec3 camRight = normalize(cross(camForward, worldUp));
+  // The yaw tangent stays continuous even at the poles, where forward and world-up coincide.
+  vec3 camRight = vec3(cos(yaw), 0.0, -sin(yaw));
   vec3 camUp = cross(camRight, camForward);
   vec3 rd = normalize(camForward * 1.65 + camRight * uv.x + camUp * uv.y);
 

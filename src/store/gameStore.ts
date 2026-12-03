@@ -28,6 +28,8 @@ import { REAL_CATALOG_MAP } from '../data/realCatalog';
 
 const STORAGE_KEY = 'one_in_10e24_save_v1';
 const MAX_STORED_CARDS = 1200;
+export const MAX_PACK_ENERGY = 20;
+export const ENERGY_REFILL_MS = 10_000;
 
 export type ActiveTab = 'stage' | 'market' | 'collection' | 'hr' | 'records';
 
@@ -59,6 +61,10 @@ interface PersistedSave {
   version: 1;
   language: Language;
   muted: boolean;
+  gmMode: boolean;
+  packEnergy: number;
+  lastEnergyRefillAt: number;
+  openedChests: number;
   level: number;
   xp: number;
   xpPips: Rarity[];
@@ -84,7 +90,7 @@ interface PersistedSave {
     urSurveyCount: number;
     discoveredAnomalies: string[];
     discoveredCivSparks: string[];
-    hexagonUids: string[];
+    exoticOceanUids: string[];
   };
 }
 
@@ -93,6 +99,10 @@ function createInitialPersisted(): PersistedSave {
     version: 1,
     language: 'zh',
     muted: false,
+    gmMode: false,
+    packEnergy: MAX_PACK_ENERGY,
+    lastEnergyRefillAt: Date.now(),
+    openedChests: 0,
     level: 1,
     xp: 0,
     xpPips: [],
@@ -102,6 +112,13 @@ function createInitialPersisted(): PersistedSave {
     cards: [],
     records: {},
     tray: [
+      {
+        instanceId: 'starter-exoplanet-1',
+        packId: 'market_exoplanet',
+        cardCount: 3,
+        source: 'starter',
+        label: { zh: '启程赠礼 · 系外凌星三连包', en: 'Welcome Gift · Transit 3-Pack' },
+      },
       {
         instanceId: 'starter-solar-1',
         packId: 'market_orion',
@@ -126,9 +143,59 @@ function createInitialPersisted(): PersistedSave {
       urSurveyCount: 0,
       discoveredAnomalies: [],
       discoveredCivSparks: [],
-      hexagonUids: [],
+      exoticOceanUids: [],
     },
   };
+}
+
+type EnergyStock = Pick<PersistedSave, 'packEnergy' | 'lastEnergyRefillAt'>;
+
+function refilledStock(stock: EnergyStock, now: number): EnergyStock {
+  const { packEnergy, lastEnergyRefillAt } = stock;
+  if (now < lastEnergyRefillAt) return { packEnergy, lastEnergyRefillAt: now };
+  const ticks = Math.floor((now - lastEnergyRefillAt) / ENERGY_REFILL_MS);
+  if (!ticks || packEnergy >= MAX_PACK_ENERGY) return { packEnergy, lastEnergyRefillAt };
+  const energy = Math.min(MAX_PACK_ENERGY, packEnergy + ticks);
+  return { packEnergy: energy, lastEnergyRefillAt: energy === MAX_PACK_ENERGY ? now : lastEnergyRefillAt + ticks * ENERGY_REFILL_MS };
+}
+
+function hasExoticOcean(body: CelestialBody) {
+  const solvent = body.oceanDetail.composition[0]?.formula;
+  return body.oceanDetail.hasOcean && !!solvent && solvent !== 'H₂O';
+}
+
+function restoreSave(parsed: Partial<PersistedSave>): PersistedSave {
+  const base = createInitialPersisted();
+  const legacyRecords: PersistedSave['records'] & { farthestDistance?: unknown } = parsed.records ?? {};
+  const { farthestDistance: _oldRecord, ...records } = legacyRecords;
+  const { hexagon: _oldTier, ...trophyCompletedTiers } = parsed.trophyCompletedTiers ?? {};
+  const legacyStats: Partial<PersistedSave['stats']> & { hexagonUids?: unknown } = parsed.stats ?? {};
+  const { hexagonUids: _oldUids, ...stats } = legacyStats;
+  const cards = Array.isArray(parsed.cards) ? parsed.cards : [];
+  const restored = {
+    ...base, ...parsed, records, trophyCompletedTiers, cards,
+    gmMode: parsed.gmMode === true,
+    packEnergy: Number.isFinite(parsed.packEnergy) ? Math.min(MAX_PACK_ENERGY, Math.max(0, Math.floor(parsed.packEnergy!))) : base.packEnergy,
+    lastEnergyRefillAt: Number.isFinite(parsed.lastEnergyRefillAt) ? parsed.lastEnergyRefillAt! : base.lastEnergyRefillAt,
+    pity: { ...base.pity, ...parsed.pity },
+    stats: { ...base.stats, ...stats },
+    tray: Array.isArray(parsed.tray) ? parsed.tray : base.tray,
+    xpPips: Array.isArray(parsed.xpPips) ? parsed.xpPips : [],
+  };
+  // Older compact cards have enough identity data to recover historical oceans once.
+  if (!Array.isArray(stats.exoticOceanUids)) {
+    const exotic = new Set<string>();
+    restored.cards = cards.map(card => {
+      const body = generateBodyFromIdentity(card);
+      if (hasExoticOcean(body)) exotic.add(body.uid);
+      if (card.source !== 'shared' && body.oceanDetail.maxDepthKm > (restored.records.deepestOcean?.value ?? 0)) {
+        restored.records.deepestOcean = recordEntry('deepestOcean', body.oceanDetail.maxDepthKm, body, card.obtainedAt);
+      }
+      return { ...card, ...bodyToCompact(body, card.source, card.customName), obtainedAt: card.obtainedAt };
+    });
+    restored.stats.exoticOceanUids = [...exotic];
+  }
+  return { ...restored, ...refilledStock(restored, Date.now()) };
 }
 
 function loadPersisted(): PersistedSave {
@@ -137,16 +204,9 @@ function loadPersisted(): PersistedSave {
     if (!raw) return createInitialPersisted();
     const parsed = JSON.parse(raw) as Partial<PersistedSave>;
     if (!parsed || parsed.version !== 1) return createInitialPersisted();
-    const base = createInitialPersisted();
-    return {
-      ...base,
-      ...parsed,
-      pity: { ...INITIAL_PITY, ...(parsed.pity ?? {}) },
-      stats: { ...base.stats, ...(parsed.stats ?? {}) },
-      cards: Array.isArray(parsed.cards) ? parsed.cards : [],
-      tray: Array.isArray(parsed.tray) ? parsed.tray : base.tray,
-      xpPips: Array.isArray(parsed.xpPips) ? parsed.xpPips : [],
-    };
+    const restored = restoreSave(parsed);
+    if (!parsed.stats?.exoticOceanUids) savePersisted(restored);
+    return restored;
   } catch {
     return createInitialPersisted();
   }
@@ -169,6 +229,11 @@ function savePersisted(data: PersistedSave): void {
   }
 }
 
+function recordEntry(key: RecordKey, value: number, body: CelestialBody, achievedAt: number): RecordEntry {
+  return { key, value, bodyUid: body.uid, bodyName: body.name, rarity: body.rarity, isReal: body.isReal,
+    realCatalogId: body.realCatalogId, seedHi: body.seedHi, seedLo: body.seedLo, timeSliceIndex: body.timeSliceIndex, achievedAt };
+}
+
 function evaluateRecordBreaks(
   body: CelestialBody,
   current: Partial<Record<RecordKey, RecordEntry>>,
@@ -182,19 +247,7 @@ function evaluateRecordBreaks(
     if (!Number.isFinite(value)) return;
     const prev = next[key];
     if (!prev || better(value, prev.value)) {
-      next[key] = {
-        key,
-        value,
-        bodyUid: body.uid,
-        bodyName: body.name,
-        rarity: body.rarity,
-        isReal: body.isReal,
-        realCatalogId: body.realCatalogId,
-        seedHi: body.seedHi,
-        seedLo: body.seedLo,
-        timeSliceIndex: body.timeSliceIndex,
-        achievedAt: now,
-      };
+      next[key] = recordEntry(key, value, body, now);
       broken.push(key);
     }
   };
@@ -206,7 +259,8 @@ function evaluateRecordBreaks(
   check('maxDensity', p.densityGcm3, (v, o) => v > o);
   check('fastestSpin', p.rotationPeriodHours, (v, o) => v < o && v > 0);
   check('highestEsi', p.esi, (v, o) => v > o);
-  check('farthestDistance', p.distanceLy, (v, o) => v > o);
+  if (body.oceanDetail.hasOcean && body.oceanDetail.maxDepthKm > 0)
+    check('deepestOcean', body.oceanDetail.maxDepthKm, (v, o) => v > o);
 
   return { nextRecords: next, broken };
 }
@@ -262,7 +316,7 @@ function computeTrophyValues(state: PersistedSave): Record<string, number> {
     dust_streak: state.stats.maxNStreak,
     night_watch: state.stats.nightPulls,
     dawn_watch: state.stats.dawnPulls,
-    hexagon: state.stats.hexagonUids.length,
+    exotic_ocean_hunter: state.stats.exoticOceanUids.length,
     life_watch: state.stats.discoveredCivSparks.length,
     record_breaker: state.stats.recordsBrokenCount,
     mail_carrier: state.stats.shareOrImportCount,
@@ -350,24 +404,7 @@ function bodyToCompact(body: CelestialBody, source: CompactCardRecord['source'],
   };
 }
 
-export interface GameStoreState {
-  // Core persisted fields
-  language: Language;
-  muted: boolean;
-  level: number;
-  xp: number;
-  xpPips: Rarity[];
-  pendingChests: number;
-  totalPulls: number;
-  pity: PityState;
-  cards: CompactCardRecord[];
-  records: Partial<Record<RecordKey, RecordEntry>>;
-  tray: TrayPackItem[];
-  claimedMarketClaims: Record<string, string[]>;
-  claimedMarketSlots: string[];
-  trophyCompletedTiers: Record<string, number>;
-  stats: PersistedSave['stats'];
-
+export interface GameStoreState extends Omit<PersistedSave, 'version'> {
   // Runtime UI state
   activeTab: ActiveTab;
   selectedPackId: PackId;
@@ -384,6 +421,11 @@ export interface GameStoreState {
   // Actions
   setLanguage: (lang: Language) => void;
   toggleMute: () => void;
+  toggleGmMode: () => void;
+  syncPackEnergy: (nowMs: number) => void;
+  gmAddChests: () => void;
+  gmRefillEnergy: () => void;
+  gmResetMarketClaims: () => void;
   setActiveTab: (tab: ActiveTab) => void;
   selectPack: (packId: PackId, trayInstanceId?: string | null) => void;
   openCardDetail: (body: CelestialBody, source?: CompactCardRecord['source']) => void;
@@ -401,7 +443,7 @@ export interface GameStoreState {
   performPull: (packId: PackId, count: number, trayInstanceId?: string | null) => PullOutcomeItem[];
   performNamingPack: (promptText: string) => PullOutcomeItem;
   claimMarketPack: (packId: PackId, cardCount: number, slotKey: string) => boolean;
-  openPendingChest: () => TrayPackItem | null;
+  openPendingChest: () => TrayPackItem[];
   toggleFavorite: (uid: string) => void;
   importShareCode: (code: string) => { ok: true; body: CelestialBody; isNew: boolean } | { ok: false; error: string };
   recordShareAction: () => void;
@@ -419,6 +461,10 @@ function extractPersisted(s: GameStoreState): PersistedSave {
     version: 1,
     language: s.language,
     muted: s.muted,
+    gmMode: s.gmMode,
+    packEnergy: s.packEnergy,
+    lastEnergyRefillAt: s.lastEnergyRefillAt,
+    openedChests: s.openedChests,
     level: s.level,
     xp: s.xp,
     xpPips: s.xpPips,
@@ -466,6 +512,55 @@ export function reconstructBodyCached(rec: {
   return built;
 }
 
+function awardProgress(
+  state: GameStoreState, progress: Partial<PersistedSave>,
+  xpAdditions: Array<{ xp: number; rarity: Rarity }>, newToasts: ToastNotice[], now = Date.now(),
+) {
+  const trophyVals = computeTrophyValues({ ...extractPersisted(state), ...progress });
+  const nextTrophyTiers = { ...state.trophyCompletedTiers };
+
+  let trophyChests = 0;
+  for (const def of TROPHY_DEFINITIONS) {
+    const val = trophyVals[def.id] ?? 0;
+    let reached = 0;
+    for (const threshold of def.tiers) {
+      if (val >= threshold) reached++;
+    }
+    const prev = nextTrophyTiers[def.id] ?? 0;
+    if (reached > prev) {
+      nextTrophyTiers[def.id] = reached;
+      const gainedTiers = reached - prev;
+      trophyChests += gainedTiers;
+      xpAdditions.push({ xp: gainedTiers * def.xpPerTier, rarity: 'SR' });
+      newToasts.push({
+        id: `trophy-${def.id}-${reached}-${now}`,
+        kind: 'trophy',
+        rarity: 'SSR',
+        text: {
+          zh: `解锁奖杯「${def.name.zh}」★${reached} · 补给箱 +${gainedTiers} · EXP +${gainedTiers * def.xpPerTier}`,
+          en: `Trophy "${def.name.en}" ★${reached} · Chests +${gainedTiers} · EXP +${gainedTiers * def.xpPerTier}`,
+        },
+      });
+    }
+  }
+
+  // Apply XP & level ups
+  const { nextLevel, nextXp, nextPips, chestsGained } = applyXpAndLevels(
+    state.level,
+    state.xp,
+    state.xpPips,
+    xpAdditions,
+  );
+
+  return {
+    level: nextLevel, xp: nextXp, xpPips: nextPips, trophyCompletedTiers: nextTrophyTiers,
+    pendingChests: state.pendingChests + chestsGained + trophyChests,
+    levelUpModal: nextLevel > state.level
+      ? { fromLevel: state.level, toLevel: nextLevel, chestsAwarded: chestsGained }
+      : state.levelUpModal,
+  };
+}
+
 function processNewBodies(
   state: GameStoreState,
   bodies: CelestialBody[],
@@ -473,7 +568,7 @@ function processNewBodies(
   nextPity: PityState,
   extraTrayRemoveId?: string | null,
   customPrompt?: string,
-): { patch: Partial<GameStoreState>; outcomes: PullOutcomeItem[]; newToasts: ToastNotice[]; levelUp: LevelUpSnapshot | null } {
+): { patch: Partial<GameStoreState>; outcomes: PullOutcomeItem[]; newToasts: ToastNotice[] } {
   const now = Date.now();
   const hour = new Date(now).getHours();
   const existingUids = new Set(state.cards.map((c) => c.uid));
@@ -484,7 +579,7 @@ function processNewBodies(
     namingPrompts: [...state.stats.namingPrompts],
     discoveredAnomalies: [...state.stats.discoveredAnomalies],
     discoveredCivSparks: [...state.stats.discoveredCivSparks],
-    hexagonUids: [...state.stats.hexagonUids],
+    exoticOceanUids: [...state.stats.exoticOceanUids],
   };
 
   const outcomes: PullOutcomeItem[] = [];
@@ -514,10 +609,8 @@ function processNewBodies(
       }
     }
 
-    // Check hexagon (all 6 dimensions >= SR)
-    const allSr = Object.values(body.dimensions).every((d) => RARITY_ORDER.indexOf(d.rarity) >= 2);
-    if (allSr && !nextStats.hexagonUids.includes(body.uid)) {
-      nextStats.hexagonUids.push(body.uid);
+    if (hasExoticOcean(body) && !nextStats.exoticOceanUids.includes(body.uid)) {
+      nextStats.exoticOceanUids.push(body.uid);
     }
 
     // Streaks & clock hooks for survey pulls
@@ -559,48 +652,7 @@ function processNewBodies(
     outcomes.push({ body, isNew, brokenRecords: broken });
   }
 
-  // Evaluate newly completed trophy tiers
-  const provisionalPersisted: PersistedSave = {
-    ...extractPersisted(state),
-    cards: nextCards,
-    records: nextRecords,
-    stats: nextStats,
-    totalPulls: state.totalPulls + (source === 'shared' ? 0 : bodies.length),
-    pity: nextPity,
-  };
-  const trophyVals = computeTrophyValues(provisionalPersisted);
-  const nextTrophyTiers = { ...state.trophyCompletedTiers };
-
-  for (const def of TROPHY_DEFINITIONS) {
-    const val = trophyVals[def.id] ?? 0;
-    let reached = 0;
-    for (const threshold of def.tiers) {
-      if (val >= threshold) reached++;
-    }
-    const prev = nextTrophyTiers[def.id] ?? 0;
-    if (reached > prev) {
-      nextTrophyTiers[def.id] = reached;
-      const gainedTiers = reached - prev;
-      xpAdditions.push({ xp: gainedTiers * def.xpPerTier, rarity: 'SR' });
-      newToasts.push({
-        id: `trophy-${def.id}-${reached}-${now}`,
-        kind: 'trophy',
-        rarity: 'SSR',
-        text: {
-          zh: `解锁奖杯「${def.name.zh}」★${reached} · EXP +${gainedTiers * def.xpPerTier}`,
-          en: `Trophy "${def.name.en}" ★${reached} · EXP +${gainedTiers * def.xpPerTier}`,
-        },
-      });
-    }
-  }
-
-  // Apply XP & level ups
-  const { nextLevel, nextXp, nextPips, chestsGained } = applyXpAndLevels(
-    state.level,
-    state.xp,
-    state.xpPips,
-    xpAdditions,
-  );
+  const rewards = awardProgress(state, { cards: nextCards, stats: nextStats }, xpAdditions, newToasts, now);
 
   let nextTray = state.tray;
   let nextSelectedPack = state.selectedPackId;
@@ -631,31 +683,20 @@ function processNewBodies(
     });
   }
 
-  const levelUp: LevelUpSnapshot | null =
-    nextLevel > state.level
-      ? { fromLevel: state.level, toLevel: nextLevel, chestsAwarded: chestsGained }
-      : null;
-
   return {
     patch: {
-      level: nextLevel,
-      xp: nextXp,
-      xpPips: nextPips,
-      pendingChests: state.pendingChests + chestsGained,
-      totalPulls: provisionalPersisted.totalPulls,
+      ...rewards,
+      totalPulls: state.totalPulls + (source === 'shared' ? 0 : bodies.length),
       pity: nextPity,
       cards: nextCards.slice(0, MAX_STORED_CARDS),
       records: nextRecords,
       tray: nextTray,
       selectedPackId: nextSelectedPack,
       activeTrayInstanceId: nextActiveTray,
-      trophyCompletedTiers: nextTrophyTiers,
       stats: nextStats,
-      levelUpModal: levelUp ?? state.levelUpModal,
     },
     outcomes,
     newToasts,
-    levelUp,
   };
 }
 
@@ -683,10 +724,49 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     savePersisted(extractPersisted(get()));
   },
 
+  toggleGmMode: () => {
+    const state = get();
+    set({ gmMode: !state.gmMode, selectedPackId: state.activeTrayInstanceId ? state.selectedPackId : 'deep_basic' });
+    savePersisted(extractPersisted(get()));
+  },
+
+  syncPackEnergy: (now) => {
+    if (!Number.isFinite(now)) return;
+    const state = get();
+    const stock = refilledStock(state, now);
+    if (stock.packEnergy === state.packEnergy && stock.lastEnergyRefillAt === state.lastEnergyRefillAt) return;
+    set(stock);
+    savePersisted(extractPersisted(get()));
+  },
+
+  gmAddChests: () => {
+    if (!get().gmMode) return;
+    set(s => ({ pendingChests: s.pendingChests + 3 }));
+    savePersisted(extractPersisted(get()));
+  },
+
+  gmRefillEnergy: () => {
+    if (!get().gmMode) return;
+    set({ packEnergy: MAX_PACK_ENERGY, lastEnergyRefillAt: Date.now() });
+    savePersisted(extractPersisted(get()));
+  },
+
+  gmResetMarketClaims: () => {
+    if (!get().gmMode) return;
+    const { slotKey } = getCurrentMarketSlot();
+    set(s => ({ claimedMarketClaims: { ...s.claimedMarketClaims, [slotKey]: [] } }));
+    savePersisted(extractPersisted(get()));
+  },
+
   setActiveTab: (activeTab) => set({ activeTab }),
 
-  selectPack: (packId, trayInstanceId = null) =>
-    set({ selectedPackId: packId, activeTrayInstanceId: trayInstanceId }),
+  selectPack: (packId, trayInstanceId = null) => {
+    const state = get();
+    if (trayInstanceId) {
+      if (!state.tray.some(item => item.instanceId === trayInstanceId && item.packId === packId)) return;
+    } else if (packId !== 'deep_basic' && (!state.gmMode || PACK_CATALOG[packId].isMarketOnly)) return;
+    set({ selectedPackId: packId, activeTrayInstanceId: trayInstanceId });
+  },
 
   openCardDetail: (body, source = 'pack') => set({ selectedCard: body, selectedCardSource: source }),
 
@@ -720,10 +800,21 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   performPull: (packId, count, trayInstanceId = null) => {
     const state = get();
     const pack = PACK_CATALOG[packId];
-    // For tray specialty packs (e.g. market packs), allow opening even if level < unlockLevel
-    const effectiveLevel = Math.max(state.level, pack.unlockLevel);
-    const { bodies, nextPity } = rollPack(packId, count, effectiveLevel, state.pity);
-    const source: CompactCardRecord['source'] = pack.isMarketOnly ? 'market' : 'pack';
+    const now = Date.now();
+    const stock = refilledStock(state, now);
+    const trayItem = state.tray.find(item => item.instanceId === trayInstanceId);
+    if (trayInstanceId !== null) {
+      if (!trayItem || trayItem.packId !== packId || count !== trayItem.cardCount) return [];
+    } else {
+      if (!pack || pack.isMarketOnly || (count !== 1 && count !== 10)) return [];
+      if (!state.gmMode && (packId !== 'deep_basic' || stock.packEnergy < count)) return [];
+    }
+    const { bodies, nextPity } = rollPack(packId, count, state.level, state.pity, undefined, 'granted');
+    if (!trayItem && !state.gmMode) {
+      if (stock.packEnergy === MAX_PACK_ENERGY) stock.lastEnergyRefillAt = now;
+      stock.packEnergy -= count;
+    }
+    const source = trayItem?.source === 'market' || pack.isMarketOnly ? 'market' : 'pack';
 
     const { patch, outcomes, newToasts } = processNewBodies(
       state,
@@ -735,6 +826,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
     set((s) => ({
       ...patch,
+      ...stock,
       toasts: [...s.toasts.slice(-2), ...newToasts].slice(-4),
     }));
     savePersisted(extractPersisted(get()));
@@ -763,10 +855,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   claimMarketPack: (packId, cardCount, slotKey) => {
     const state = get();
+    const current = getCurrentMarketSlot();
+    if (slotKey !== current.slotKey || !current.packs.some(p => p.id === packId && p.cardCount === cardCount)) return false;
     const claimedInSlot = state.claimedMarketClaims[slotKey] ?? [];
     if (claimedInSlot.includes(packId)) return false;
 
-    const instanceId = `mkt-${slotKey}-${packId}-${Date.now()}`;
+    const instanceId = crypto.randomUUID();
     const newItem: TrayPackItem = {
       instanceId,
       packId,
@@ -778,7 +872,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       ? state.claimedMarketSlots
       : [...state.claimedMarketSlots, slotKey];
 
+    const notices: ToastNotice[] = [];
+    const rewards = awardProgress(state, { claimedMarketSlots: nextSlots }, [], notices);
     set((s) => ({
+      ...rewards,
       tray: [...s.tray, newItem],
       claimedMarketClaims: {
         ...s.claimedMarketClaims,
@@ -790,14 +887,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         ...s.toasts.slice(-2),
         {
           id: `mkt-toast-${Date.now()}`,
-          kind: 'chest',
-          rarity: 'SR',
+          kind: 'chest' as const,
+          rarity: 'SR' as const,
           text: {
             zh: `已领取「${PACK_CATALOG[packId].name.zh} ×${cardCount}」至卡槽`,
             en: `Claimed "${PACK_CATALOG[packId].name.en} ×${cardCount}" to Tray`,
           },
         },
-      ],
+        ...notices,
+      ].slice(-4),
     }));
 
     savePersisted(extractPersisted(get()));
@@ -806,51 +904,35 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   openPendingChest: () => {
     const state = get();
-    if (state.pendingChests <= 0) return null;
-
-    // Pick a fun reward pack scaled to player level!
-    const rewardPool: PackId[] =
-      state.level >= 15
-        ? ['legendary_gravwave', 'compact_abyss', 'goldilocks_habitable', 'market_remnant']
-        : state.level >= 8
-          ? ['goldilocks_habitable', 'deep_rare', 'market_exoplanet', 'market_ancient_giants']
-          : state.level >= 3
-            ? ['solar_nostalgia', 'deep_rare', 'market_orion', 'market_local_group']
-            : ['solar_nostalgia', 'market_orion', 'market_comet_swarm'];
-
-    const chosenPackId = rewardPool[(state.level + state.pendingChests) % rewardPool.length];
-    const cardCount = chosenPackId === 'legendary_gravwave' ? 1 : 3;
-    const instanceId = `chest-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const rewardItem: TrayPackItem = {
-      instanceId,
-      packId: chosenPackId,
-      cardCount,
-      source: 'chest',
-      label: {
-        zh: `补给箱 · ${PACK_CATALOG[chosenPackId].name.zh}`,
-        en: `Supply · ${PACK_CATALOG[chosenPackId].name.en}`,
-      },
-    };
-
-    set((s) => ({
-      pendingChests: Math.max(0, s.pendingChests - 1),
-      tray: [...s.tray, rewardItem],
-      recentTrayLandingId: instanceId,
-      toasts: [
-        ...s.toasts.slice(-2),
-        {
-          id: `chest-${Date.now()}`,
-          kind: 'chest',
-          rarity: 'SSR',
-          text: {
-            zh: `开启补给箱！获得「${PACK_CATALOG[chosenPackId].name.zh} ×${cardCount}」`,
-            en: `Supply Chest! Received "${PACK_CATALOG[chosenPackId].name.en} ×${cardCount}"`,
-          },
-        },
-      ],
-    }));
+    if (state.pendingChests <= 0) return [];
+    const number = state.openedChests + 1;
+    const sectors: PackId[] = ['market_exoplanet', 'market_orion', 'deep_rare', 'market_local_group',
+      'market_remnant', 'market_comet_swarm', 'market_ancient_giants', 'solar_nostalgia'];
+    const primary = sectors[(number - 1) % sectors.length];
+    let bonus = sectors[(number + 2) % sectors.length];
+    let bonusCount = 3;
+    if (state.level >= 2 && number % 2 === 0) {
+      bonus = 'goldilocks_habitable';
+      bonusCount = 2;
+    } else if (state.level >= 8) {
+      bonus = number % 4 === 1 ? 'legendary_gravwave' : 'compact_abyss';
+      bonusCount = bonus === 'legendary_gravwave' ? 1 : 2;
+    }
+    const reward = (packId: PackId, cardCount: number): TrayPackItem => ({
+      instanceId: crypto.randomUUID(), packId, cardCount, source: 'chest',
+    });
+    const items = [reward(primary, 3 + number % 2), reward(bonus, bonusCount)];
+    const names = (lang: Language) => items.map(item => PACK_CATALOG[item.packId].name[lang] + ' ×' + item.cardCount).join(' + ');
+    set({
+      openedChests: number, pendingChests: state.pendingChests - 1,
+      tray: [...state.tray, ...items], recentTrayLandingId: items[1].instanceId,
+      toasts: [...state.toasts.slice(-2), {
+        id: items[0].instanceId, kind: 'chest', rarity: 'SSR',
+        text: { zh: '补给入槽 · ' + names('zh'), en: 'Added to tray · ' + names('en') },
+      }],
+    });
     savePersisted(extractPersisted(get()));
-    return rewardItem;
+    return items;
   },
 
   toggleFavorite: (uid) => {
@@ -876,15 +958,20 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       ? [bodyToCompact(body, 'shared'), ...state.cards].slice(0, MAX_STORED_CARDS)
       : state.cards;
 
-    set({ cards: nextCards, stats: nextStats });
+    if (hasExoticOcean(body) && !nextStats.exoticOceanUids.includes(body.uid))
+      nextStats.exoticOceanUids = [...nextStats.exoticOceanUids, body.uid];
+    const progress = { cards: nextCards, stats: nextStats };
+    const notices: ToastNotice[] = [];
+    set({ ...awardProgress(state, progress, [], notices), ...progress, toasts: [...state.toasts, ...notices].slice(-4) });
     savePersisted(extractPersisted(get()));
     return { ok: true, body, isNew };
   },
 
   recordShareAction: () => {
-    set((s) => ({
-      stats: { ...s.stats, shareOrImportCount: s.stats.shareOrImportCount + 1 },
-    }));
+    const state = get();
+    const stats = { ...state.stats, shareOrImportCount: state.stats.shareOrImportCount + 1 };
+    const notices: ToastNotice[] = [];
+    set({ ...awardProgress(state, { stats }, [], notices), stats, toasts: [...state.toasts, ...notices].slice(-4) });
     savePersisted(extractPersisted(get()));
   },
 
@@ -900,7 +987,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       return {
         ...def,
         currentValue,
-        completedTier,
+        completedTier: Math.max(completedTier, persisted.trophyCompletedTiers[def.id] ?? 0),
       };
     });
   },
@@ -913,15 +1000,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     try {
       const parsed = JSON.parse(jsonStr) as Partial<PersistedSave>;
       if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.cards)) return false;
-      const base = createInitialPersisted();
-      const merged: PersistedSave = {
-        ...base,
-        ...parsed,
-        pity: { ...INITIAL_PITY, ...(parsed.pity ?? {}) },
-        stats: { ...base.stats, ...(parsed.stats ?? {}) },
-      };
+      const merged = restoreSave(parsed);
       set({
         ...merged,
+        selectedPackId: 'deep_basic',
+        activeTrayInstanceId: null,
         selectedCard: null,
         levelUpModal: null,
       });

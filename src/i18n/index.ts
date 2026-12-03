@@ -1,4 +1,4 @@
-import type { CelestialCategory, DimensionKey, Language, LocalizedText, Rarity, RecordKey } from '../types/celestial';
+import type { CelestialCategory, Language, LocalizedText, Rarity, RecordKey } from '../types/celestial';
 
 export function pickText(text: LocalizedText, lang: Language): string {
   return lang === 'zh' ? text.zh : text.en;
@@ -20,8 +20,8 @@ export const UI_STRINGS = {
   level: { zh: '观测等级', en: 'Observatory Lv.' },
   packsOpened: { zh: '已观测', en: 'Observed' },
   packsUnit: { zh: '次', en: 'pulls' },
-  singlePull: { zh: '单次观测', en: 'Observe ×1' },
-  tenPull: { zh: '十连巡天', en: 'Survey ×10' },
+  singlePull: { zh: '单次观测 ×1', en: 'Observe ×1' },
+  tenPull: { zh: '十连巡天 ×10', en: 'Survey ×10' },
   tearHint: { zh: '向右撕开封口，或点击直接开启', en: 'Drag right to tear foil seal, or click to open' },
   skipAnim: { zh: '跳过动画 / 展开星阵', en: 'Skip / Expand Grid' },
   nextCard: { zh: '下一张', en: 'Next Card' },
@@ -42,7 +42,6 @@ export const UI_STRINGS = {
   resetSlice: { zh: '还原观测切片', en: 'Reset Observed Slice' },
   scaleComparator: { zh: '尺度透视对比', en: 'Cosmic Scale Comparator' },
   anomaliesTitle: { zh: '物理奇观与词条', en: 'Anomalies & Traits' },
-  radarHint: { zh: '点击任意维度查看全宇宙排名', en: 'Click any axis for cosmic rank' },
   shareCard: { zh: '分享天体', en: 'Share' },
   favorite: { zh: '收藏', en: 'Favorite' },
   close: { zh: '关闭', en: 'Close' },
@@ -54,7 +53,7 @@ export const UI_STRINGS = {
   chestReady: { zh: '观测补给箱已就绪！点击领取', en: 'Supply Chest Ready! Click to Claim' },
   levelUpTitle: { zh: '望远镜升级！', en: 'Telescope Upgraded!' },
   levelUpSubtitle: { zh: '高稀有度天体发现概率永久提升', en: 'High-rarity discovery odds permanently improved' },
-  marketSubtitle: { zh: '每 15 分钟自动切换巡天星域，完全免费领取', en: 'Free sector packs rotate every 15 minutes' },
+  marketSubtitle: { zh: '每 5 分钟自动刷新巡天星域，完全免费领取', en: 'Claim free sector packs every 5 minutes' },
   claimFree: { zh: '免费领取', en: 'Claim Free' },
   claimed: { zh: '已领取', en: 'Claimed' },
   lockedAtLevel: { zh: '级解锁', en: 'Lv. Unlock' },
@@ -70,15 +69,6 @@ export const CATEGORY_LABELS: Record<CelestialCategory, LocalizedText> = {
   star: { zh: '恒星', en: 'Stars' },
   compact: { zh: '致密中子天体', en: 'Compact Neutron Stars' },
   black_hole: { zh: '黑洞', en: 'Black Holes' },
-};
-
-export const DIMENSION_LABELS: Record<DimensionKey, LocalizedText> = {
-  mass: { zh: '体量', en: 'Scale' },
-  energy: { zh: '能量', en: 'Energy' },
-  extremity: { zh: '极端', en: 'Extremity' },
-  complexity: { zh: '复杂', en: 'Complexity' },
-  longevity: { zh: '寿命', en: 'Longevity' },
-  prominence: { zh: '显眼', en: 'Prominence' },
 };
 
 export const RECORD_LABELS: Record<RecordKey, { title: LocalizedText; desc: LocalizedText }> = {
@@ -110,9 +100,9 @@ export const RECORD_LABELS: Record<RecordKey, { title: LocalizedText; desc: Loca
     title: { zh: '第二家园', en: 'Second Earth' },
     desc: { zh: '最高类地相似指数 (ESI)', en: 'Highest Earth Similarity Index' },
   },
-  farthestDistance: {
-    title: { zh: '宇宙边缘', en: 'Farthest Horizon' },
-    desc: { zh: '距离地球最遥远的观测目标', en: 'Farthest distance from Earth' },
+  deepestOcean: {
+    title: { zh: '深渊之海', en: 'Abyssal Ocean' },
+    desc: { zh: '观测到的最深海洋', en: 'Deepest ocean observed' },
   },
 };
 
@@ -189,21 +179,6 @@ export function formatTemp(tempK: number): string {
   if (tempK >= 10000) return `${Math.round(tempK).toLocaleString()} K`;
   if (tempK >= 100) return `${Math.round(tempK)} K (${Math.round(tempK - 273.15)}°C)`;
   return `${tempK.toFixed(1)} K (${(tempK - 273.15).toFixed(1)}°C)`;
-}
-
-export function formatDistance(ly: number, lang: Language): string {
-  if (ly === 0) return lang === 'zh' ? '0 光年 (家园)' : '0 ly (Home)';
-  if (ly < 0.001) {
-    const au = ly * 63241.077;
-    if (au < 0.01) {
-      return `${Math.round(au * 149_597_870.7).toLocaleString()} km`;
-    }
-    return `${au.toFixed(2)} AU`;
-  }
-  if (ly < 1000) return lang === 'zh' ? `${ly.toFixed(1)} 光年` : `${ly.toFixed(1)} ly`;
-  if (ly < 1e6) return lang === 'zh' ? `${(ly / 1e3).toFixed(1)} 千光年` : `${(ly / 1e3).toFixed(1)} kly`;
-  if (ly < 1e9) return lang === 'zh' ? `${(ly / 1e6).toFixed(2)} 百万光年` : `${(ly / 1e6).toFixed(2)} Mly`;
-  return lang === 'zh' ? `${(ly / 1e9).toFixed(2)} 亿光年` : `${(ly / 1e9).toFixed(2)} Gly`;
 }
 
 export function formatTimeGyr(gyr: number, lang: Language): string {

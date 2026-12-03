@@ -170,7 +170,7 @@ export function calculateSurvival(
 function calculateBaseSurvival(
   p: PhysicsData,
   category: CelestialCategory,
-  subtype: CelestialSubtypeId,
+  _subtype: CelestialSubtypeId,
   anomalies: readonly AnomalyTag[] = [],
   isReal = false,
   realCatalogId?: number,

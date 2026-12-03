@@ -5,7 +5,6 @@ import {
   type CelestialBody,
   type CelestialSubtypeId,
   type PackDefinition,
-  type Rarity,
 } from '../../types/celestial';
 import { CATEGORY_SUBTYPES, SUBTYPES, SUBTYPE_MAP } from '../../data/taxonomy';
 import {
@@ -92,8 +91,8 @@ describe('deterministic identity', () => {
     expect(stream(0, 0, 0).every((x) => x >= 0 && x < 1)).toBe(true);
   });
   it.each([
-    [0xfedcba98, 0x76543210, 8, 'FEDCBA9876543210', '97921894'],
-    [0, 0, 0, '0000000000000000', '6f344436'],
+    [0xfedcba98, 0x76543210, 8, 'FEDCBA9876543210', '16e53a95'],
+    [0, 0, 0, '0000000000000000', '735a2034'],
   ] as const)('reproduces the same UTF-8 card bytes for %s/%s/%s', (hi, lo, i, hex, checksum) => {
     const a = generateBodyFromIdentity(procedural(hi, lo, i));
     generateNamingPackBody('另一次无关观测');
@@ -570,23 +569,104 @@ describe('pack probabilities and guarantees', () => {
   });
 });
 
-describe('fifteen-minute sector market', () => {
+describe('five-minute sector market', () => {
   it('keeps six themes and contents stable through a slot, then rotates on the exact boundary', () => {
-    const window = 900000;
+    const window = 300_000;
     const a = getCurrentMarketSlot(770 * window),
       b = getCurrentMarketSlot(771 * window - 1),
       c = getCurrentMarketSlot(771 * window);
-    expect(a.slotKey).toBe('15m#770');
+    expect(a.slotKey).toBe('5m#770');
     expect(a.msUntilRefresh).toBe(window);
     expect(b.msUntilRefresh).toBe(1);
     expect(b.packs).toStrictEqual(a.packs);
     expect(a.slotKey).toBe(b.slotKey);
-    expect(c.slotKey).toBe('15m#771');
+    expect(c.slotKey).toBe('5m#771');
     expect(c.msUntilRefresh).toBe(window);
     expect(c.packs).not.toEqual(a.packs);
     expect(new Set(a.packs.map((p) => p.id)).size).toBe(6);
-    expect(a.packs.every((p) => p.isMarketOnly && p.cardCount > 0)).toBe(true);
-    expect(getCurrentMarketSlot(-1)).toMatchObject({ slotKey: '15m#-1', msUntilRefresh: 1 });
+    for (const slot of [a, c]) {
+      expect(slot.packs.slice(0, 5).every(p => p.isMarketOnly && p.cardCount >= 3 && p.cardCount <= 5)).toBe(true);
+    }
+    expect(a.packs[5]).toMatchObject({ id: 'solar_nostalgia' });
+    expect(c.packs[5]).toMatchObject({ id: 'goldilocks_habitable', cardCount: 2 });
+    expect(getCurrentMarketSlot(772 * window).packs[5].id).toBe('deep_rare');
+    expect(getCurrentMarketSlot(-1)).toMatchObject({ slotKey: '5m#-1', msUntilRefresh: 1 });
+  });
+});
+
+describe('life-first surveys', () => {
+  it('guarantees a shareable active biosphere on 100 draws and at every requested rarity', () => {
+    const pack = PACK_CATALOG.goldilocks_habitable;
+    const { bodies } = rollPack(pack.id, 100, 10, INITIAL_PITY, 0xa11f00d);
+    expect(bodies).toHaveLength(100);
+    for (const rarity of RARITY_ORDER) {
+      for (const realChanceBoost of [0, 100]) {
+        const body = generateBodyForTargetRarity(rarity, { ...pack, realChanceBoost }, 0x615e);
+        expect(body.rarity).toBe(rarity);
+        bodies.push(body);
+      }
+    }
+    for (const body of bodies) {
+      expect(body.biosphere.hasLife).toBe(true);
+      expect(rebuild(body)).toStrictEqual(body);
+    }
+  });
+
+  it.each(['deep_basic', 'deep_rare'] as const)('keeps %s rich in terrestrial and living worlds', id => {
+    const { bodies } = rollPack(id, 4000, PACK_CATALOG[id].unlockLevel, INITIAL_PITY, 0x83aa9fa1);
+    const fraction = (test: (b: CelestialBody) => boolean) => bodies.filter(test).length / bodies.length;
+    expect(fraction(b => b.category === 'terrestrial')).toBeGreaterThanOrEqual(0.50);
+    expect(fraction(b => b.category === 'small_body')).toBeLessThanOrEqual(0.12);
+    expect(fraction(b => ['star', 'compact', 'black_hole'].includes(b.category))).toBeLessThanOrEqual(0.18);
+    expect(fraction(b => b.biosphere.hasLife)).toBeGreaterThanOrEqual(0.22);
+  });
+});
+
+describe('orbital telemetry', () => {
+  it('resolves catalog orbits relative to their actual primaries', () => {
+    const earth = real(1).orbitalDetail;
+    expect(earth).toMatchObject({ kind: 'planet_orbit', orbitalDistanceAu: 1, axialTiltDeg: 23.4,
+      distanceDisplay: { en: '1.00 AU' }, orbitalPeriodDisplay: { zh: '365.25 天' } });
+    expect(earth.escapeVelocityKmS).toBeCloseTo(11.19, 2);
+    expect(real(15).orbitalDetail).toMatchObject({ kind: 'moon_orbit', distanceDisplay: { en: '671,100 km' },
+      hostSummary: { en: 'Orbits Jupiter' }, orbitalPeriodDisplay: { en: '3.55 d' } });
+    expect(real(2).orbitalDetail).toMatchObject({ kind: 'stellar_hz', distanceDisplay: { en: '0.95–1.67 AU' } });
+    expect(real(4).orbitalDetail.distanceLabel.en).toBe('Schwarzschild radius');
+    expect(real(36).orbitalDetail.axialTiltDisplay.zh).toContain('逆');
+    expect(real(47).orbitalDetail.axialTiltDisplay.zh).toContain('侧躺');
+    expect(real(52).orbitalDetail.zoneTag.zh).toContain('逆行');
+    for (const [id, au] of [[9, 1.05], [10, 0.029], [31, 0.049], [30, 0.159], [69, 0.052], [23, 0.031], [24, 0.015]]) {
+      expect(real(id).orbitalDetail.orbitalDistanceAu).toBe(au);
+    }
+    expect(real(24).orbitalDetail.orbitalPeriodDisplay?.en).toBe('17.7 hr');
+  });
+
+  it('uses radiative equilibrium, Kepler periods and Newtonian escape speed on generated worlds', () => {
+    const hosts: Record<string, [number, number]> = { M3V: [0.36, 0.016], K5V: [0.7, 0.17],
+      G2V: [1, 1], F5V: [1.33, 3.1], A5V: [1.86, 9] };
+    const seen = new Set<string>();
+    for (let seed = 0; seed < 256; seed++) {
+      const { physics: p, orbitalDetail: orbit } = generateBodyFromIdentity(procedural(seed, seed * 7919, seed & 15));
+      seen.add(orbit.kind);
+      expect(orbit.escapeVelocityKmS).toBeGreaterThan(0);
+      expect(orbit.escapeVelocityKmS).toBeCloseTo(Math.sqrt(2 * 6.6743e-11 * p.massKg / (p.radiusKm * 1000)) / 1000, 9);
+      if (orbit.synchronousRotationHours !== undefined) expect(p.rotationPeriodHours).toBe(orbit.synchronousRotationHours);
+      if (orbit.kind === 'rogue') {
+        expect(orbit.orbitalDistanceAu).toBeUndefined();
+        expect(orbit.orbitalPeriodDisplay).toBeUndefined();
+      }
+      if (orbit.kind !== 'planet_orbit') continue;
+      const [mass, luminosity] = hosts[orbit.hostSummary.en.split(' ')[0]];
+      const au = orbit.orbitalDistanceAu!;
+      expect(au).toBeGreaterThan(0);
+      expect(orbit.distanceDisplay.en).toMatch(/ AU$/);
+      expect(278.3 * luminosity ** 0.25 / Math.sqrt(au)).toBeCloseTo(p.surfaceTempK, 7);
+      const [value, unit] = orbit.orbitalPeriodDisplay!.en.split(' ');
+      const days = Math.sqrt(au ** 3 / mass) * 365.25;
+      const expected = unit === 'hr' ? days * 24 : unit === 'yr' ? days / 365.25 : days;
+      expect(Math.abs(Number(value) - expected)).toBeLessThan(Math.max(0.006, expected * 0.005));
+    }
+    expect(seen).toEqual(new Set(['planet_orbit', 'moon_orbit', 'rogue', 'stellar_hz']));
   });
 });
 

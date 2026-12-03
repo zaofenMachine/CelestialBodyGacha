@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo } from 'react';
 import {
   Activity,
   BookOpen,
@@ -15,19 +15,22 @@ import { useGameStore, type ActiveTab } from './store/gameStore';
 import { StarfieldCanvas } from './components/StarfieldCanvas';
 import { PackOpener } from './components/PackOpener';
 import { MarketView } from './components/MarketView';
-import { Collection } from './components/Collection';
-import { HRDiagram } from './components/HRDiagram';
-import { RecordsWall } from './components/RecordsWall';
 import { CelestialCard } from './components/CelestialCard';
 import { NamingPackModal } from './components/NamingPackModal';
 import { LevelOddsModal } from './components/LevelOddsModal';
 import { ShareCardModal } from './components/ShareCardModal';
 import { audioSynth } from './render/audioSynth';
 
+const Collection = lazy(() => import('./components/Collection').then(m => ({ default: m.Collection })));
+const HRDiagram = lazy(() => import('./components/HRDiagram').then(m => ({ default: m.HRDiagram })));
+const RecordsWall = lazy(() => import('./components/RecordsWall').then(m => ({ default: m.RecordsWall })));
+
 export const App: React.FC = () => {
   const {
     language: lang,
     muted,
+    gmMode,
+    toggleGmMode,
     activeTab,
     selectedCard,
     selectedCardSource,
@@ -74,6 +77,18 @@ export const App: React.FC = () => {
       <div className="fixed top-3 right-3 z-40 flex items-center gap-1.5">
         <button
           type="button"
+          aria-pressed={gmMode}
+          aria-label={lang === 'zh' ? 'GM 模式' : 'GM Mode'}
+          onClick={toggleGmMode}
+          className={`px-3 py-1.5 rounded-full border text-xs font-bold cursor-pointer transition-colors ${
+            gmMode ? 'bg-violet-950 border-amber-300/70 text-amber-200 shadow-[0_0_14px_#a78bfa80]'
+              : 'bg-slate-950/90 border-white/15 text-slate-400 hover:text-violet-200'
+          }`}
+        >
+          {gmMode ? (lang === 'zh' ? 'GM 模式' : 'GM Mode') : 'GM'}
+        </button>
+        <button
+          type="button"
           onClick={() => {
             audioSynth.playHoverTick();
             setLanguage(lang === 'zh' ? 'en' : 'zh');
@@ -116,9 +131,11 @@ export const App: React.FC = () => {
       <main className="relative z-10 pt-10 sm:pt-4">
         {activeTab === 'stage' && <PackOpener />}
         {activeTab === 'market' && <MarketView />}
-        {activeTab === 'collection' && <Collection />}
-        {activeTab === 'hr' && <HRDiagram />}
-        {activeTab === 'records' && <RecordsWall />}
+        <Suspense fallback={<p role="status" className="p-6 text-center text-sm text-slate-400">{lang === 'zh' ? '正在加载观测档案…' : 'Loading the archive…'}</p>}>
+          {activeTab === 'collection' && <Collection />}
+          {activeTab === 'hr' && <HRDiagram />}
+          {activeTab === 'records' && <RecordsWall />}
+        </Suspense>
       </main>
 
       {/* Obsidian-Gold Floating Bottom Navigation Dock (100bcards signature ergonomics) */}
@@ -133,6 +150,8 @@ export const App: React.FC = () => {
             <button
               key={item.id}
               type="button"
+              aria-label={pickText(item.label, lang)}
+              aria-current={active ? 'page' : undefined}
               onClick={() => {
                 audioSynth.playHoverTick();
                 setActiveTab(item.id);
@@ -153,11 +172,15 @@ export const App: React.FC = () => {
       {/* Full Live 60fps WebGL2 Card Detail Modal */}
       {selectedCard && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={lang === 'zh' ? '3D 档案' : '3D Dossier'}
           onClick={closeCardDetail}
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
         >
-          <div onClick={(e) => e.stopPropagation()} className="my-auto">
+          <div onClick={(e) => e.stopPropagation()} className="my-auto w-full max-w-[450px]">
             <CelestialCard
+              key={selectedCard.uid}
               body={selectedCard}
               lang={lang}
               mode="modal"
@@ -166,7 +189,6 @@ export const App: React.FC = () => {
               onToggleFavorite={() => toggleFavorite(selectedCard.uid)}
               onShare={() => openShareModal(selectedCard)}
               onClose={closeCardDetail}
-              useLiveWebGL={true}
             />
           </div>
         </div>

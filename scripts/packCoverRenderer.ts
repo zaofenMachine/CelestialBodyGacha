@@ -17,7 +17,8 @@ export async function bakeCovers() {
     const { visual } = generateBodyFromIdentity({
       isReal: true, realCatalogId: realId, seedHi: 0, seedLo: realId, timeSliceIndex: 4,
     });
-    for (const size of id.startsWith('market_') ? [120, 220] : [220]) {
+    const inMarket = id.startsWith('market_') || ['goldilocks_habitable', 'deep_rare', 'solar_nostalgia'].includes(id);
+    for (const size of inMarket ? [120, 220] : [220]) {
       const frame = stillFrame(visual, size, 'reference');
       const state = await renderer.prepare(frame);
       if (!state.complete) throw new Error('Missing cover textures for ' + id);

@@ -223,6 +223,9 @@ export const ShareCardModal: React.FC = () => {
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={pickText(UI_STRINGS.shareCard, lang)}
       onClick={closeShareModal}
       className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
     >
@@ -233,6 +236,7 @@ export const ShareCardModal: React.FC = () => {
         <button
           type="button"
           onClick={closeShareModal}
+          aria-label={pickText(UI_STRINGS.close, lang)}
           className="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-200 cursor-pointer"
         >
           <X className="w-4 h-4" />

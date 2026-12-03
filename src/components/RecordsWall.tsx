@@ -6,7 +6,6 @@ import {
   RARITY_COLORS,
   RECORD_LABELS,
   formatDensity,
-  formatDistance,
   formatMass,
   formatRadius,
   formatSpinPeriod,
@@ -26,7 +25,7 @@ const RECORD_ORDER: RecordKey[] = [
   'maxDensity',
   'fastestSpin',
   'highestEsi',
-  'farthestDistance',
+  'deepestOcean',
 ];
 
 export const RecordsWall: React.FC = () => {
@@ -67,8 +66,8 @@ export const RecordsWall: React.FC = () => {
         return formatSpinPeriod(value, lang);
       case 'highestEsi':
         return `ESI ${value.toFixed(3)}`;
-      case 'farthestDistance':
-        return formatDistance(value, lang);
+      case 'deepestOcean':
+        return `${value.toLocaleString(lang, { maximumFractionDigits: 2 })} km`;
     }
   };
 

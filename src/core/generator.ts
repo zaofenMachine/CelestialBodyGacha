@@ -21,6 +21,7 @@ import {
   generateAtmosphereDetail,
   generateCompanionSystem,
   generateOceanDetail,
+  generateOrbitalDetail,
   REAL_SOLAR_TEXTURES,
   selectRingGeometry,
 } from './planetaryData';
@@ -690,15 +691,13 @@ export function generateBodyFromIdentity(params: BodyIdentity & { customName?: s
   const anomalies = real
     ? real.specialAnomalies.map((a) => ({ ...a, name: { ...a.name }, description: { ...a.description } }))
     : discover(d, physics, lo, i);
+  const observed = { seedHi: hi, seedLo: lo, category: d.category, subtype: d.id, physics, isReal, realCatalogId: real?.catalogId };
+  const baseCompanions = generateCompanionSystem(observed);
+  const orbitalDetail = generateOrbitalDetail({ ...observed, companions: baseCompanions, anomalies });
+  if (!isReal && orbitalDetail.synchronousRotationHours !== undefined)
+    physics.rotationPeriodHours = orbitalDetail.synchronousRotationHours;
   const biosphere = generateBiosphere({
-    seedHi: hi,
-    seedLo: lo,
-    timeSliceIndex: i,
-    category: d.category,
-    subtype: d.id,
-    physics,
-    isReal,
-    realCatalogId: real?.catalogId,
+    ...observed, timeSliceIndex: i,
     hasCivilizationSparkAnomaly: anomalies.some((a) => a.isCivilization),
   });
   const result = computeCelestialScore(physics, {
@@ -720,38 +719,8 @@ export function generateBodyFromIdentity(params: BodyIdentity & { customName?: s
     isReal,
     real?.catalogId,
   );
-  const atmosphereDetail = generateAtmosphereDetail({
-    seedHi: hi,
-    seedLo: lo,
-    category: d.category,
-    subtype: d.id,
-    physics,
-    biosphere,
-    candidateSolvent,
-    isReal,
-    realCatalogId: real?.catalogId,
-  });
-  const oceanDetail = generateOceanDetail({
-    seedHi: hi,
-    seedLo: lo,
-    category: d.category,
-    subtype: d.id,
-    physics,
-    biosphere,
-    candidateSolvent,
-    oceanLevelVisual: visual.oceanLevel,
-    isReal,
-    realCatalogId: real?.catalogId,
-  });
-  const baseCompanions = generateCompanionSystem({
-    seedHi: hi,
-    seedLo: lo,
-    category: d.category,
-    subtype: d.id,
-    physics,
-    isReal,
-    realCatalogId: real?.catalogId,
-  });
+  const atmosphereDetail = generateAtmosphereDetail({ ...observed, biosphere, candidateSolvent });
+  const oceanDetail = generateOceanDetail({ ...observed, biosphere, candidateSolvent, oceanLevelVisual: visual.oceanLevel });
   const companions =
     biosphere.solvent === 'stellar_megastructure'
       ? {
@@ -762,6 +731,7 @@ export function generateBodyFromIdentity(params: BodyIdentity & { customName?: s
           ),
         }
       : baseCompanions;
+  if (orbitalDetail.kind !== 'stellar_hz') visual.axialTilt = orbitalDetail.axialTiltDeg * Math.PI / 180;
   return {
     uid: (real ? 'R' : 'P') + '-' + hex + '-' + i,
     idHex: hex,
@@ -792,6 +762,7 @@ export function generateBodyFromIdentity(params: BodyIdentity & { customName?: s
     biosphere,
     atmosphereDetail,
     oceanDetail,
+    orbitalDetail,
     companions,
     anomalies,
     visual,
@@ -825,6 +796,7 @@ export function previewBodyAtEvolutionProgress(body: CelestialBody, progress01: 
       physics: body.physics,
       visual: body.visual,
       survival: body.survival,
+      orbitalDetail: body.orbitalDetail,
       stageLabel: body.timeSlice.stageLabel,
     });
   const d = SUBTYPE_MAP[body.subtype],
@@ -847,6 +819,9 @@ export function previewBodyAtEvolutionProgress(body: CelestialBody, progress01: 
     progress * body.physics.totalLifespanGyr,
     body.realCatalogId,
   );
+  const orbitalDetail = generateOrbitalDetail({ ...body, physics });
+  if (!body.isReal && orbitalDetail.synchronousRotationHours !== undefined)
+    physics.rotationPeriodHours = orbitalDetail.synchronousRotationHours;
   const visual = computeVisualParams(
     physics,
     d.id,
@@ -903,9 +878,11 @@ export function previewBodyAtEvolutionProgress(body: CelestialBody, progress01: 
     isReal: body.isReal,
     realCatalogId: body.realCatalogId,
   });
+  if (orbitalDetail.kind !== 'stellar_hz') visual.axialTilt = orbitalDetail.axialTiltDeg * Math.PI / 180;
   return {
     physics,
     visual,
+    orbitalDetail,
     survival: calculateSurvival(
       physics,
       d.category,
@@ -927,8 +904,29 @@ function allowed(d: Pick<SubtypeDefinition, 'category' | 'id'>, pack: PackDefini
     (!pack.allowedSubtypes || pack.allowedSubtypes.includes(d.id))
   );
 }
-const weightByPack = (d: SubtypeDefinition, pack: PackDefinition) =>
-  surveyWeight(d) * (pack.id === 'solar_nostalgia' && d.category === 'small_body' ? 5 : 1);
+// Survey time allocated to each family. Choose the family before testing rarity so that
+// intrinsically common pebbles (or intrinsically rare remnants) cannot crowd out planets.
+const surveyShare: Record<CelestialCategory, number> = {
+  terrestrial: 62, gas_giant: 22, star: 8, small_body: 3.5, compact: 3, black_hole: 1.5,
+};
+const subtypeInterest: Partial<Record<CelestialSubtypeId, number>> = {
+  barren_rock: 0.35, lava_world: 0.55, temperate_terrestrial: 2, ocean_world: 2.6,
+  eyeball_planet: 1.6, ice_moon: 1.4, sub_neptune: 2.4, brown_dwarf: 0.35,
+};
+const interest = (d: SubtypeDefinition) => subtypeInterest[d.id] ?? 1;
+const familyTotals = new Map<CelestialCategory, number>();
+for (const d of SUBTYPES) familyTotals.set(d.category, (familyTotals.get(d.category) ?? 0) + interest(d));
+const isGeneralSurvey = (pack: PackDefinition) =>
+  !pack.solarSystemOnly && !['market_comet_swarm', 'compact_abyss', 'market_remnant', 'market_ancient_giants'].includes(pack.id);
+
+function weightByPack(d: SubtypeDefinition, pack: PackDefinition, target: Rarity) {
+  if (!isGeneralSurvey(pack)) return surveyWeight(d) * (pack.solarSystemOnly && d.category === 'small_body' ? 5 : 1);
+  let share = surveyShare[d.category];
+  // Remnant scores have a physical floor. Allocate their survey time at attainable rarities.
+  if (d.category === 'compact') share = target === 'N' ? 0 : !pack.minRarity ? 9 : share;
+  if (d.category === 'black_hole') share = target === 'N' || target === 'R' ? 0 : !pack.minRarity ? 10 : share;
+  return share * interest(d) / familyTotals.get(d.category)!;
+}
 function proposal(rng: RandomSource, d: SubtypeDefinition, pack: PackDefinition, target: Rarity): BodyIdentity {
   const i = randInt(rng, 0, 15),
     high = randInt(rng, 0, 0xffffff) * 256 + pickOne(rng, addresses.get(d.id)!);
@@ -955,6 +953,7 @@ const referenceFields: Record<Rarity, readonly (readonly [number, number, number
     [1903308359, 1191895968, 12], // minor bodies
     [2095633810, 1870989085, 3],
     [4034454678, 2934181881, 1], // potentially habitable worlds
+    [2281282948, 1796575855, 2], // living ocean world
   ],
   R: [
     [645272856, 33610944, 15],
@@ -963,6 +962,7 @@ const referenceFields: Record<Rarity, readonly (readonly [number, number, number
     [500094032, 2036100240, 13], // minor bodies
     [1148787341, 1373750304, 7],
     [4038834575, 805749635, 6], // potentially habitable worlds
+    [2447505804, 2239922556, 0], // living eyeball planet
   ],
   SR: [
     [981233133, 270074368, 2],
@@ -971,6 +971,7 @@ const referenceFields: Record<Rarity, readonly (readonly [number, number, number
     [425105208, 1958326694, 12], // minor bodies
     [2216537610, 3147653280, 10],
     [3118945413, 2051711076, 12], // potentially habitable worlds
+    [2305737354, 4013930596, 7], // living eyeball planet
   ],
   SSR: [
     [2260543256, 2761756607, 9],
@@ -979,6 +980,7 @@ const referenceFields: Record<Rarity, readonly (readonly [number, number, number
     [3510315600, 3889893220, 9], // minor bodies
     [4183379586, 2216528433, 5],
     [1913539462, 2671227133, 12], // potentially habitable worlds
+    [3561409929, 714846552, 12], // living eyeball planet
   ],
   UR: [
     [1888068891, 2628488018, 5],
@@ -987,6 +989,7 @@ const referenceFields: Record<Rarity, readonly (readonly [number, number, number
     [1425905482, 3619759607, 0], // minor bodies
     [1116439191, 1375062202, 3],
     [1080294022, 1516524705, 15], // potentially habitable worlds
+    [1235958660, 1265079331, 13], // living ocean world
   ],
 };
 
@@ -999,34 +1002,51 @@ export function generateBodyForTargetRarity(
   if (RARITY_ORDER.indexOf(targetRarity) < RARITY_ORDER.indexOf(floor))
     throw new RangeError('Target below pack minimum');
   const rng = createRng(rngSeed >>> 0, (rngSeed ^ 0x82c0433b) >>> 0, 0x5ca1e);
-  const candidates = REAL_CATALOG.filter(
-    (r) =>
-      r.targetRarity === targetRarity &&
-      (!pack.solarSystemOnly || r.isSolarSystem) &&
-      (pack.id !== 'market_local_group' || r.distanceLy <= 1e7) &&
-      allowed(SUBTYPE_MAP[r.subtype], pack),
-  );
-  const realBody = (entry: RealCatalogEntry) =>
-    generateBodyFromIdentity({
-      isReal: true,
-      realCatalogId: entry.catalogId,
-      seedHi: 0,
-      seedLo: entry.catalogId,
-      timeSliceIndex: 0,
-    });
-  if (candidates.length && rng() < Math.min(1, 0.055 * pack.realChanceBoost)) {
-    const real = realBody(pickOne(rng, candidates));
-    if (real.rarity !== targetRarity) throw new Error('Catalog calibration mismatch: ' + real.designation);
-    return real;
-  }
   const pool = SUBTYPES.filter((d) => allowed(d, pack));
   const matches = (b: CelestialBody) =>
-    b.rarity === targetRarity && (pack.id !== 'market_local_group' || b.physics.distanceLy <= 1e7);
-  const surveyWeights = new Map(pool.map((d) => [d, weightByPack(d, pack)]));
-  for (let attempt = 0; attempt < 64; attempt++) {
-    const d = pickWeighted(rng, pool, (def) => surveyWeights.get(def)!);
+    b.rarity === targetRarity && (!pack.guaranteeLife || b.biosphere.hasLife) &&
+    (pack.id !== 'market_local_group' || b.physics.distanceLy <= 1e7);
+  const weights = new Map(pool.map(d => [d, weightByPack(d, pack, targetRarity)]));
+  const weight = (d: SubtypeDefinition) => weights.get(d)!;
+  let searchPool = pool;
+  if (isGeneralSurvey(pack) && !pack.guaranteeLife) {
+    const family = pickWeighted(rng, pool, weight).category;
+    searchPool = pool.filter(d => d.category === family);
+    if (family === 'star' && targetRarity === 'N') searchPool = searchPool.filter(d => d.id === 'red_giant' || d.id === 'blue_giant_ob');
+  }
+  if (rng() < Math.min(1, 0.055 * pack.realChanceBoost)) {
+    const realBody = (entry: RealCatalogEntry) => generateBodyFromIdentity({
+      isReal: true, realCatalogId: entry.catalogId, seedHi: 0, seedLo: entry.catalogId, timeSliceIndex: 0,
+    });
+    const candidates = REAL_CATALOG.filter(entry =>
+      entry.targetRarity === targetRarity &&
+      (!pack.solarSystemOnly || entry.isSolarSystem) &&
+      (pack.id !== 'market_local_group' || entry.distanceLy <= 1e7) &&
+      searchPool.includes(SUBTYPE_MAP[entry.subtype]) &&
+      (!pack.guaranteeLife || realBody(entry).biosphere.hasLife)
+    );
+    if (candidates.length) {
+      const real = realBody(pickOne(rng, candidates));
+      if (real.rarity !== targetRarity) throw new Error('Catalog calibration mismatch: ' + real.designation);
+      return real;
+    }
+  }
+  const attempts = pack.guaranteeLife ? 180 : 64;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const d = pickWeighted(rng, searchPool, weight);
     const body = generateBodyFromIdentity(proposal(rng, d, pack, targetRarity));
     if (matches(body)) return body;
+  }
+  if (pack.guaranteeLife) {
+    // Survey every eligible subtype on a repeatable path. The reference fields below
+    // also contain a verified, ordinary living identity at each rarity.
+    const scan = createRng(0x11fe, RARITY_ORDER.indexOf(targetRarity), 0x51a);
+    for (let round = 0; round < 16; round++) {
+      for (const d of pool) {
+        const candidate = generateBodyFromIdentity(proposal(scan, d, pack, targetRarity));
+        if (matches(candidate)) return candidate;
+      }
+    }
   }
   const fields = referenceFields[targetRarity].filter(([hi]) => allowed(strata[hi & 255], pack));
   const start = fields.length ? randInt(rng, 0, fields.length - 1) : 0;
