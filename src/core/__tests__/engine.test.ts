@@ -19,6 +19,7 @@ import { createRng, hashStringToSeed64, randInt, splitMix64 } from '../prng';
 import { crc16Ccitt, decodeShareCode, encodeShareCode, type BodyIdentity } from '../shareCode';
 import { computeCelestialScore, rankToScore, scoreToRarity } from '../scoring';
 import { calculateSurvival } from '../survival';
+import { effectiveSolvent } from '../biosphere';
 import { generateCompanionSystem, generateOrbitalDetail } from '../planetaryData';
 import {
   blackbodyRgb,
@@ -56,12 +57,13 @@ const rebuild = (body: CelestialBody) => {
   if (!decoded.ok) throw new Error(decoded.error);
   return generateBodyFromIdentity(decoded.data);
 };
-function digest(body: CelestialBody) {
+function digestText(serialized: string) {
   let hash = 0x811c9dc5;
-  for (const byte of new TextEncoder().encode(JSON.stringify(body)))
+  for (const byte of new TextEncoder().encode(serialized))
     hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
   return hash.toString(16);
 }
+const digest = (body: CelestialBody) => digestText(JSON.stringify(body));
 function finiteTree(value: unknown): boolean {
   if (typeof value === 'number') return Number.isFinite(value);
   if (value && typeof value === 'object') return Object.values(value).every(finiteTree);
@@ -198,24 +200,81 @@ describe('v1 wire format', () => {
 describe('fictional multiverse catalog', () => {
   it('assigns permanent sequential IDs and supplies localized physics, ecology and paint for every world', () => {
     const starters = FICTIONAL_CATALOG.slice(0, 20);
-    expect(FICTIONAL_CATALOG_MAP.size).toBe(FICTIONAL_CATALOG.length);
-    expect(FICTIONAL_CATALOG.map(e => e.catalogId)).toEqual(Array.from({ length: FICTIONAL_CATALOG.length }, (_, i) => i + 1));
+    expect(FICTIONAL_CATALOG).toHaveLength(120);
+    expect(FICTIONAL_CATALOG_MAP.size).toBe(120);
+    expect(FICTIONAL_CATALOG.map(e => e.catalogId)).toEqual(Array.from({ length: 120 }, (_, i) => i + 1));
+    for (const lang of ['zh', 'en'] as const)
+      expect(new Set(FICTIONAL_CATALOG.map(e => e.name[lang])).size).toBe(120);
     expect(starters.map(e => e.name.en)).toEqual([
       'Arrakis (Dune)', 'Trisolaris', 'Gargantua', 'Pandora', "Miller's Planet", 'Trantor', 'Solaris', 'Planet 4546B',
       'The Wandering Earth', 'Holy Terra', 'Tatooine', 'Kamino', 'Mustafar', "Giant's Deep", 'Gallifrey', "Mann's Planet",
       'LV-426 (Acheron)', 'Hoth', 'Caladan', 'Reach',
     ]);
     expect(RARITY_ORDER.map(r => starters.filter(e => e.targetRarity === r).length)).toEqual([0, 4, 6, 6, 4]);
-    for (const e of starters) {
+    for (const e of FICTIONAL_CATALOG) {
       expect(FICTIONAL_CATALOG_MAP.get(e.catalogId)).toBe(e);
       expect(e.category).toBe(SUBTYPE_MAP[e.subtype].category);
       for (const t of [e.name, e.workTitle, e.mediumTag, e.lore, e.atmosphereDetail!.summary,
         e.oceanDetail!.summary, e.orbitalDetail!.hostSummary!, e.biosphere.ecologySummary])
         expect(t.zh.length > 0 && t.en.length > 0).toBe(true);
       expect(Object.keys(e.visualOverrides).length).toBeGreaterThan(3);
+      expect(e.designation.trim()).not.toBe('');
+      if (e.catalogId > 20) {
+        expect(e.prominenceRank).toBeGreaterThanOrEqual(1);
+        expect(e.companions).toBeDefined();
+        expect(e.anomalies?.length).toBeGreaterThan(0);
+      }
       for (const detail of [e.atmosphereDetail!, e.oceanDetail!])
         if (detail.composition.length) expect(detail.composition.reduce((sum, c) => sum + c.percent, 0)).toBeCloseTo(100);
     }
+  });
+
+  it('retains the published share codes and complete card bytes of the original 320 observations', () => {
+    const fingerprints = FICTIONAL_CATALOG.slice(0, 20).map(({ catalogId }) =>
+      digestText(Array.from({ length: 16 }, (_, epoch) => {
+        const card = fictional(catalogId, epoch);
+        return encodeShareCode(card) + JSON.stringify(card);
+      }).join('')));
+    expect(fingerprints).toEqual([
+      '3f564663', 'ece3bbf0', '10149ffb', 'c53f54db', 'e1c4e0e5', '10c2e173', '32296127', '864d9477',
+      '174142a0', 'cad8d516', '6af186c7', '75c12274', 'def39b8', '527086e0', 'fa9d4243', '60e436f3',
+      '92a92e8d', 'cfd171aa', 'ab8f3fe6', '117739d6',
+    ]);
+  });
+
+  it('resolves the new landmarks through the same generator used by collection and sharing', () => {
+    const talos = fictional(21);
+    expect(talos).toMatchObject({ name: { zh: '塔卫二' }, orbitalDetail: { kind: 'moon_orbit' },
+      companions: { kind: 'satellite', parentName: { zh: '塔罗斯（气态巨星）', en: 'Talos (Gas Giant)' } } });
+    expect(talos.atmosphereDetail.composition.map(c => c.formula)).toContain('O₂');
+    expect(talos.anomalies.map(a => a.id)).toEqual(['originium_frontier', 'talos_erosion']);
+    expect(fictional(23)).toMatchObject({ name: { en: 'Jarilo-VI' }, visual: { biomeStyle: 'ice', iceLevel: 0.96,
+      iceLineaeStrength: 0.45, nightGlowMode: 'cities' }, biosphere: { archetypeName: { en: 'Belobog refuge' } } });
+    expect(fictional(35)).toMatchObject({ visual: { dysonSwarmIntensity: 0.92 }, biosphere: { complexityLevel: 6, dysonCoverage: 0.92, kardashev: 2.25 } });
+    expect(fictional(36)).toMatchObject({ name: { en: 'Asteroid B-612' }, category: 'small_body', physics: { radiusKm: 0.008 },
+      anomalies: [{ description: { en: expect.stringContaining('Two are active and one extinct') } }] });
+    expect(fictional(37)).toMatchObject({ name: { en: 'Old Namek' }, designation: '9045XY',
+      companions: { note: { en: expect.stringContaining('three suns') } }, visual: { atmosphereColor: [56/255, 219/255, 112/255] } });
+    for (const id of [38, 39]) expect(fictional(id).physics.surfaceGravityG).toBeCloseTo(10, 6);
+    expect(fictional(41)).toMatchObject({ name: { zh: 'M78 光之国' }, anomalies: [{ id: 'plasma_spark' }],
+      visual: { nightGlowMode: 'ecumenopolis', nightGlowColor: [52/255, 1, 138/255] } });
+    expect(fictional(49)).toMatchObject({ name: { en: 'Viltrum' }, visual: { hasRings: true, ringStyle: 'dusty_debris' } });
+    expect(fictional(59)).toMatchObject({ name: { zh: '04 号光环' }, physics: { radiusKm: 5000 }, visual: { specialShape: 'halo_ring' } });
+    expect(fictional(62)).toMatchObject({ name: { en: 'Super Earth' }, visual: { hasRings: true, nightGlowMode: 'cities' } });
+    expect(fictional(63)).toMatchObject({ name: { en: 'Malevelon Creek' }, visual: { nightGlowMode: 'biolum', nightGlowColor: [1, 46/255, 76/255] } });
+    const aquilo = fictional(79);
+    expect(aquilo).toMatchObject({ biosphere: { hasLife: false, solvent: 'liquid_ammonia' }, oceanDetail: { composition: [{ formula: 'NH₃' }, { formula: 'H₂O' }] } });
+    expect(effectiveSolvent(aquilo.biosphere, 'liquid_methane')).toBe('liquid_ammonia');
+    expect(fictional(93)).toMatchObject({ name: { zh: '初代死星' }, physics: { radiusKm: 60 }, visual: { specialShape: 'death_star', craterDepth: 0.92 } });
+    expect(FICTIONAL_CATALOG.filter(e => e.visualOverrides.specialShape === 'death_star').map(e => e.catalogId)).toEqual([29, 46, 51, 84, 88, 93]);
+    expect(FICTIONAL_CATALOG.filter(e => e.visualOverrides.specialShape === 'halo_ring').map(e => e.catalogId)).toEqual([59]);
+    for (const id of [29, 46, 84, 88]) expect(fictional(id).visual.craterDepth).toBe(0);
+    const erid = fictional(109);
+    expect(erid).toMatchObject({ name: { zh: '波江星' }, biosphere: { complexityLevel: 5 }, physics: { atmosphereAtm: 29, rotationPeriodHours: 5.1 },
+      atmosphereDetail: { pressureAtm: 29 }, orbitalDetail: { orbitalDistanceAu: 0.2, orbitalPeriodDisplay: { en: 'About 42 days' } } });
+    expect(erid.atmosphereDetail.composition[0].formula).toBe('NH₃');
+    expect(erid.physics.massEarth).toBeCloseTo(8.5, 6);
+    expect(erid.physics.surfaceGravityG).toBeCloseTo(2.09, 2);
   });
 
   it.each(FICTIONAL_CATALOG)('$name.en resolves from its dimensions and share code at every epoch', entry => {
@@ -248,7 +307,7 @@ describe('fictional multiverse catalog', () => {
   });
   it('accepts an appended stellar entry with partial orbital data and generated physical details', () => {
     const hostSummary = { zh: '测试双星系', en: 'Test binary' };
-    const star = { ...FICTIONAL_CATALOG[2], catalogId: 101, category: 'star', subtype: 'red_dwarf_m',
+    const star = { ...FICTIONAL_CATALOG[2], catalogId: 121, category: 'star', subtype: 'red_dwarf_m',
       name: { zh: '红矮星', en: 'Red dwarf' }, massKg: 3e29, radiusKm: 139000, surfaceTempK: 3300, luminositySolar: 0.004,
       spectralClass: 'M4 V', totalLifespanGyr: 200, rotationPeriodHours: 800, magneticFieldTesla: 0.1,
       orbitalDetail: { hostSummary }, companions: undefined, atmosphereDetail: undefined, oceanDetail: undefined,

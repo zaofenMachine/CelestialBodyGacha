@@ -17,7 +17,7 @@ import { CIVILIZATION_SPARKS, PHYSICAL_ANOMALIES, type AnomalyDefinition } from 
 import { REAL_CATALOG, REAL_CATALOG_MAP, type RealCatalogEntry } from '../data/realCatalog';
 import { FICTIONAL_CATALOG, FICTIONAL_CATALOG_MAP } from '../data/fictionalCatalog';
 import { SOLVENT_LABELS } from '../data/biosphere';
-import { generateBiosphere, inferCandidateSolvent, STERILE_BIOSPHERE } from './biosphere';
+import { effectiveSolvent, generateBiosphere, inferCandidateSolvent, STERILE_BIOSPHERE } from './biosphere';
 import {
   generateAtmosphereDetail,
   generateCompanionSystem,
@@ -368,7 +368,7 @@ export function computeVisualParams(
     realCatalogId !== undefined,
     realCatalogId,
   );
-  const effSolvent = biosphere.hasLife ? biosphere.solvent : candidateSolvent;
+  const effSolvent = effectiveSolvent(biosphere, candidateSolvent);
   const solventMeta = SOLVENT_LABELS[effSolvent];
   const isSupercritical = effSolvent === 'supercritical_ocean';
   const hasExoticSurfaceSea =
@@ -716,7 +716,7 @@ export function generateBodyFromIdentity(params: BodyIdentity & { customName?: s
     prominenceRank: catalog?.prominenceRank,
     omitLongevityInScore: catalog?.omitLongevityInScore,
     shockPressureGPa: real?.shockPressureGPa,
-    peakPowerWatts: real?.peakPowerWatts,
+    peakPowerWatts: real?.peakPowerWatts ?? fictional?.peakPowerWatts,
   });
   const visual = computeVisualParams(physics, d.id, hi, lo, catalog?.visualOverrides, anomalies, biosphere, real?.catalogId);
   const candidateSolvent = inferCandidateSolvent(

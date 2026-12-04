@@ -28,6 +28,7 @@ out vec4 fragColor;
 uniform vec2 uResolution;
 uniform float uTime;
 uniform int uType;
+uniform int uSpecialShape;
 uniform vec2 uOrbit;      // yaw and pitch in radians
 uniform float uZoom;
 uniform float uSeed;
@@ -322,6 +323,9 @@ float diverseRingDensity(float dist, float rIn, float rOut, float angle, float s
 
   if (uRingStyle == 2) {
     // 2: TWIN SHEPHERD — two crisp narrow bands separated by a wide clear middle gap
+#ifdef ANALYTIC_SHAPES
+    u -= 0.065 * abs(2.0 * fract(angle * 18.0 / PI) - 1.0);
+#endif
     float b1 = ringBandMask(u, 0.06, 0.27) * (0.72 + 0.28 * sin(u * 75.0 + seed));
     float b2 = ringBandMask(u, 0.68, 0.94) * (0.80 + 0.20 * sin(u * 90.0 - seed));
     float shepherdLine = 0.45 * exp(-pow((u - 0.48) * 42.0, 2.0));
@@ -684,6 +688,92 @@ vec3 renderSmallBody(vec3 ro, vec3 rd, vec2 uv, vec3 bg, vec3 lightDir) {
 #endif
 
 #if BODY == -1 || BODY == TERRESTRIAL
+#ifdef ANALYTIC_SHAPES
+vec3 stationHull(vec3 sn, vec3 eye, vec3 sun) {
+  vec2 grid = sphereToEquirect(sn) * vec2(24.0, 16.0);
+  grid.x += 0.5 * mod(floor(grid.y), 2.0);
+  vec2 f = fract(grid), edges = min(f, 1.0 - f);
+  float seam = 1.0 - smoothstep(0.008, 0.036, min(edges.x, edges.y));
+  vec3 hull = mix(uSecondary, uPrimary, 0.54 + 0.36 * hash12(floor(grid)));
+  vec3 normal = sn;
+  float emitter = 0.0;
+  bool dish = uCraterDepth > 0.3;
+  if (dish) hull *= 1.0 - 0.16 * smoothstep(0.91, 0.99, max(fract(grid.x*3.0), fract(grid.y*2.0)));
+  vec3 dishDir = normalize(vec3(0.38, 0.46, 0.80));
+  float radius = length(sn - dishDir) / 0.329; // chord for a 0.33-radian dish
+  if (dish && radius < 1.0) {
+    vec3 tangent = sn - dot(sn, dishDir) * dishDir;
+    normal = normalize(dishDir - tangent * 3.8); // inward slope of a paraboloid
+    float groove = 0.89 + 0.11 * cos(radius * 62.83);
+    hull = mix(uSecondary, uPrimary, 0.35 + radius * 0.36) * groove;
+    hull += uPrimary * smoothstep(0.89, 0.97, radius) * 0.43;
+    emitter = 1.0 - smoothstep(0.035, 0.10, radius);
+    seam = 0.0;
+  }
+  float trench = uCraterDepth > 0.25 ? 1.0 - smoothstep(0.029, 0.042, abs(sn.y)) : 0.0;
+  float ports = step(0.75, hash12(floor(grid * vec2(9.0, 1.0)))) * (1.0 - smoothstep(0.015, 0.05, edges.y));
+  if (dish && radius < 1.0) ports = 0.0;
+  float spec = pow(max(0.0, dot(reflect(-sun, normal), eye)), dish ? 30.0 : 62.0);
+  float reflection = exp(-abs(reflect(-eye, normal).y - 0.28) * 12.0);
+  float gloss = clamp(1.4 * length(uPrimary - uSecondary), 0.14, 1.0);
+  vec3 metal = hull * hull * (0.17 + 0.94 * max(0.0, dot(normal, sun)) + (dish ? 0.08 : 0.65*gloss) * reflection);
+  metal = (metal * (1.0 - 0.38 * seam) + spec * (dish ? 0.18 : 0.85*gloss)) * (1.0 - 0.85 * trench);
+  float core = uNightGlowMode == 4 ? 1.35 * (1.0 - smoothstep(0.14, 0.75, radius)) : 0.0;
+  return metal + core*uNightGlowColor*uNightGlowColor + uAccent * (emitter * 0.46 + seam * (dish ? 0.012 : 0.18))
+       + mix(vec3(1.0, 0.89, 0.72), uNightGlowColor, dish ? 0.28 : 0.78) * ports * uNightGlowIntensity * 0.58;
+}
+
+// Four wrapped corner hashes give seamless, loop-free terrain on the inner cylinder.
+float beltNoise(vec2 p, float period) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  vec2 a = vec2(mod(i.x, period), i.y), b = vec2(mod(i.x + 1.0, period), i.y);
+  return mix(mix(hash12(a), hash12(b), f.x), mix(hash12(a + vec2(0, 1)), hash12(b + vec2(0, 1)), f.x), f.y);
+}
+
+vec3 renderHaloRing(vec3 ro, vec3 rd, vec3 bg, vec3 lightDir) {
+  const float R = 1.04, inner = 1.0, H = 0.20, miss = 1e5;
+  vec3 axis = normalize(vec3(-0.36, 0.82, 0.45));
+  vec3 x = normalize(cross(axis, vec3(0, 0, 1)));
+  mat3 local = transpose(mat3(x, axis, cross(x, axis)));
+  vec3 o = local * ro, d = local * rd, sun = local * lightDir;
+  float a = dot(d.xz, d.xz), b = dot(o.xz, d.xz), c = dot(o.xz, o.xz);
+  vec2 disc = b*b - a * (c - vec2(R*R, inner*inner));
+  vec2 t = (-b + vec2(-1, 1) * sqrt(max(disc, 0.0))) / max(a, 1e-8);
+  float outerT = disc.x >= 0.0 && a > 1e-8 && t.x > 0.0 && abs(o.y + t.x*d.y) <= H ? t.x : miss;
+  float innerT = disc.y >= 0.0 && a > 1e-8 && t.y > 0.0 && abs(o.y + t.y*d.y) <= H ? t.y : miss;
+  // A pole-on ray can hit the annular end face without intersecting either wall.
+  float capT = abs(d.y) > 1e-5 ? (-sign(d.y)*H - o.y) / d.y : miss;
+  float capR = length(o.xz + capT*d.xz);
+  if (capT <= 0.0 || capR < inner || capR > R) capT = miss;
+  float hitT = min(capT, min(outerT, innerT));
+  if (hitT == miss) return bg;
+  vec3 p = o + hitT*d, radial = normalize(vec3(p.x, 0, p.z));
+  float turn = atan(p.z, p.x) / (2.0*PI) + 0.5 + uTime*uSpinSpeed*0.025;
+  float h = p.y / (2.0*H) + 0.5;
+  if (hitT == innerT) {
+    vec2 uv = vec2(turn * 20.0, h * 1.6 + 3.0);
+    float land = 0.63*beltNoise(uv, 20.0) + 0.26*beltNoise(uv*3.0, 60.0) + 0.11*beltNoise(uv*9.0, 180.0);
+    vec3 sea = mix(uOceanColor, uShallowOceanColor, smoothstep(0.34, 0.49, land));
+    float river = 1.0 - smoothstep(0.01, 0.034, abs(beltNoise(uv*2.0 + 4.2, 40.0) - 0.51));
+    vec3 terrain = mix(sea, mix(uFloraColor, uPrimary, smoothstep(0.62, 0.81, land)), smoothstep(0.49, 0.53, land)*(1.0-river));
+    float cloud = beltNoise(vec2(turn*45.0 + uTime*0.035, h*6.0 + sin(turn*2.0*PI)*0.9), 45.0);
+    terrain = mix(terrain, uCloudColor, smoothstep(0.59, 0.89, cloud)*uCloudCover*1.9);
+    float across = -2.0 * dot(p.xz, sun.xz) / max(dot(sun.xz, sun.xz), 1e-6);
+    float shade = step(0.001, across) * (1.0 - smoothstep(H-0.03, H+0.04, abs(p.y + across*sun.y)));
+    return terrain * terrain * (0.95 + 1.05 * max(0.0, dot(-radial, sun))) * (1.0 - 0.36*shade);
+  }
+  vec3 capN = vec3(0, sign(p.y), 0);
+  vec3 normal = hitT == capT ? capN : normalize(mix(radial, capN, 0.6*smoothstep(H-0.027, H, abs(p.y))));
+  vec2 panel = vec2(turn*64.0, h*4.0), edges = abs(fract(panel)-0.5);
+  float join = smoothstep(0.44, 0.49, max(edges.x, edges.y));
+  float brush = 0.045*sin(h*147.0) + 0.17*hash12(floor(panel));
+  vec3 steel = mix(uSecondary, uPrimary, 0.38 + brush) * (0.27 + max(0.0, dot(normal, sun)));
+  return steel * (1.0 - 0.55*join) + 0.55*pow(max(0.0, dot(reflect(-sun, normal), -d)), 40.0)
+       + uAccent * (0.32*smoothstep(0.965, 0.994, abs(2.0*h-1.0)) + 0.09*join);
+}
+#endif
+
 float planetHeightField(vec3 sn, float freq) {
   vec3 warp = vec3(
     fbmRot(sn * (freq * 0.65) + uSeed * 3.1, 3),
@@ -697,6 +787,22 @@ float planetHeightField(vec3 sn, float freq) {
 }
 
 vec3 renderTerrestrial(vec3 ro, vec3 rd, vec3 bg, vec3 lightDir) {
+#ifdef ANALYTIC_SHAPES
+  if (uSpecialShape == 2) return renderHaloRing(ro, rd, bg, lightDir);
+  if (uSpecialShape == 1) {
+    float tRing, t = intersectSphere(ro, rd, 0.94).x;
+    vec4 ring = samplePlanetaryRing(ro, rd, lightDir, 0.94, tRing);
+    vec3 col = bg;
+    if (t > 0.0) {
+      vec3 hit = ro + rd*t;
+      float spin = uTime*uSpinSpeed*0.16;
+      col = stationHull(rotatePlanetSpin(normalize(hit), spin), rotatePlanetSpin(-rd, spin), rotatePlanetSpin(lightDir, spin))
+          * ringShadowOnSurface(hit, lightDir, 0.94);
+    }
+    return tRing > 0.0 && (t < 0.0 || tRing < t) ? mix(col, ring.rgb, ring.a) : col;
+  }
+  return bg;
+#else
   float R = 0.94;
   vec3 col = bg;
 
@@ -945,12 +1051,19 @@ vec3 renderTerrestrial(vec3 ro, vec3 rd, vec3 bg, vec3 lightDir) {
         float fineSprawl = pow(noise3(sn * 135.0 + uSeed * 27.0), 5.0);
         float landOnly = 1.0 - smoothstep(0.15, 0.45, waterMask);
         float cities = (metroCores * 3.8 + fineSprawl * 1.45) * (0.28 + 0.72 * macroUrban) * (0.35 + 1.05 * coastBias) * latHabit * landOnly;
+        if (uBiomeStyle == 2 && uBiosphereCoverage > 0.0 && uBiosphereCoverage < 0.05) {
+          // A surviving habitat on an ice world occupies a single patch of the shell.
+          float hub = dot(sn, normalize(vec3(0.78, 0.30, 0.51)));
+          cities = (3.4*cities + 0.16) * smoothstep(1.0-2.0*uBiosphereCoverage, 1.0, hub);
+        }
         vec3 warmCity = mix(uNightGlowColor, vec3(1.0, 0.94, 0.78), smoothstep(0.3, 0.9, metroCores));
         emissive += warmCity * cities * nightMask * uNightGlowIntensity * 1.65;
       } else if (uNightGlowMode == 1 && uNightGlowIntensity > 0.05) {
         float pulse = 0.75 + 0.25 * sin(uTime * 1.2 + fbmRot(sn * 5.0, 2) * 7.0);
         float bioSpecks = smoothstep(0.56, 0.84, fbmRot(sn * 12.0 + uSeed * 2.7, 3)) * (0.45 + 0.55 * noise3(sn * 42.0 + uSeed));
-        float glowMask = uBiomeStyle == 2 ? sampleIceLineae(sn) : max(waterMask * 0.78, uBiosphereCoverage * 0.45);
+        bool fracturedCrust = (uBiomeStyle == 0 || uBiomeStyle == 3) && uIceLineae > 0.05;
+        float glowMask = (uBiomeStyle == 2 || fracturedCrust) ? sampleIceLineae(sn) : max(waterMask * 0.78, uBiosphereCoverage * 0.45);
+        if (fracturedCrust) bioSpecks = 0.56 + 0.44*bioSpecks;
         emissive += uNightGlowColor * bioSpecks * glowMask * pulse * nightMask * uNightGlowIntensity * 0.58;
       } else if (uNightGlowMode == 4 && uNightGlowIntensity > 0.05) {
         // L6 Transcendent Computronium Ecumenopolis: crisp planetary cyan-gold geometric energy lattice!
@@ -996,6 +1109,7 @@ vec3 renderTerrestrial(vec3 ro, vec3 rd, vec3 bg, vec3 lightDir) {
     col = mix(col, ring.rgb, ring.a);
   }
   return col;
+#endif
 }
 
 // ============================================================================
@@ -1429,7 +1543,8 @@ vec3 renderBlackHole(vec3 ro, vec2 uv, vec3 rd, vec3 bg) {
   vec3 photonCol = vec3(1.0, 0.94, 0.80) * photonRing * 1.72;
 
   float shadowMask = smoothstep(rs * 0.97, rs * 1.02, r);
-  col = col * shadowMask + diskAccum + photonCol;
+  vec3 skyBehindDisk = col * shadowMask;
+  col = skyBehindDisk + diskAccum + photonCol;
 
   if (p.y < 0.06 && p.y > -0.18 && abs(p.x) < rs * 1.25) {
     float frontBand = exp(-pow((p.y + 0.04) * 18.0, 2.0)) * smoothstep(rs * 1.25, rs * 0.2, abs(p.x));
@@ -1437,6 +1552,12 @@ vec3 renderBlackHole(vec3 ro, vec2 uv, vec3 rd, vec3 bg) {
     vec3 fCol = mix(vec3(1.0, 0.35, 0.08), vec3(1.0, 0.93, 0.76), clamp((fDoppler - 0.35) * 0.75, 0.0, 1.0));
     float fTex = 0.65 + 0.35 * sin(p.x * 16.0 - swirlSpeed * 3.0);
     col += fCol * frontBand * fTex * fDoppler * (0.95 + uAccretion * 0.4);
+  }
+  if (uAccent.b > uAccent.r && uPrimary.b > uPrimary.r) {
+    // Tint the emission, retaining the existing sky and lensed geometry.
+    vec3 emission = col - skyBehindDisk;
+    float signal = max(emission.r, max(emission.g, emission.b));
+    col = skyBehindDisk + mix(uPrimary, uAccent, clamp(signal, 0.0, 1.0)) * signal;
   }
   if (uDysonSwarm > 0.05) {
     col = compositeDysonSwarm(ro, rd, col, 0.78, vec3(0.45, 0.85, 1.0), bhSplitT, true);

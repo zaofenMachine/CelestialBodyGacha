@@ -33,6 +33,11 @@ export const STERILE_BIOSPHERE: BiosphereProfile = {
   floraPalette: [0.2, 0.2, 0.2],
 };
 
+/** A cataloged sea can have a known solvent even on a lifeless world. */
+export function effectiveSolvent(biosphere: BiosphereProfile, candidate: SolventType = 'none'): SolventType {
+  return biosphere.hasLife || biosphere.solvent !== 'none' ? biosphere.solvent : candidate;
+}
+
 /**
  * Determine the planetary/moon/giant dominant solvent or exotic ocean regime —
  * applies to BOTH sterile and life-bearing worlds so players frequently see

@@ -15,7 +15,7 @@ async function inputs(dir, extension) {
 const paths = [
   'scripts/packCoverRenderer.ts', 'src/render/celestial.frag.glsl', 'src/render/shaderRenderer.ts',
   'src/render/renderFrame.ts', 'src/types/celestial.ts', ...await inputs('src/core', '.ts'),
-  ...await inputs('src/data', '.ts'), ...await inputs('public/textures/solar', '.webp'),
+  ...await inputs('src/data', '.ts'), ...await inputs('src/data/fictional', '.ts'), ...await inputs('public/textures/solar', '.webp'),
 ].sort();
 const fingerprints = await Promise.all(paths.map(async name => {
   const bytes = await readFile(path.join(root, name));

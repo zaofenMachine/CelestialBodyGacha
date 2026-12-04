@@ -3,6 +3,7 @@ import type {
   NightGlowMode,
   PlanetBiomeStyle,
   RingStyle,
+  SpecialShape,
   VisualParams,
 } from '../types/celestial';
 import fragment from './celestial.frag.glsl?raw';
@@ -16,6 +17,8 @@ const CATEGORY_TO_INT: Record<CelestialCategory, number> = {
   compact: 4,
   black_hole: 5,
 };
+
+const SPECIAL_SHAPE_TO_INT: Record<SpecialShape, number> = { none: 0, death_star: 1, halo_ring: 2 };
 
 const BIOME_TO_INT: Record<PlanetBiomeStyle, number> = {
   temperate: 0,
@@ -63,6 +66,7 @@ interface UniformLocations {
   uResolution: WebGLUniformLocation | null;
   uTime: WebGLUniformLocation | null;
   uType: WebGLUniformLocation | null;
+  uSpecialShape: WebGLUniformLocation | null;
   uOrbit: WebGLUniformLocation | null;
   uZoom: WebGLUniformLocation | null;
   uSeed: WebGLUniformLocation | null;
@@ -149,12 +153,13 @@ export class CelestialRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   }
 
-  private async compileProgram(body: number, textured: boolean, compactLoops: boolean): Promise<Program> {
+  private async compileProgram(body: number, textured: boolean, compactLoops: boolean, analytic: boolean): Promise<Program> {
     const gl = this.gl;
     const textureCondition = body === -1 ? '(uHasSurfaceTex > 0.5)' : String(textured);
     const defines = [
       '#version 300 es', '#define BODY ' + body, '#define HAS_SURFACE_TEXTURE ' + textureCondition,
       compactLoops ? '#define THUMBNAIL_LOOPS' : '',
+      analytic ? '#define ANALYTIC_SHAPES' : '',
     ].join('\n');
     const shader = (type: number, source: string) => {
       const sh = gl.createShader(type);
@@ -190,6 +195,7 @@ export class CelestialRenderer {
       uResolution: u('uResolution'),
       uTime: u('uTime'),
       uType: u('uType'),
+      uSpecialShape: analytic ? u('uSpecialShape') : null,
       uOrbit: u('uOrbit'),
       uZoom: u('uZoom'),
       uSeed: u('uSeed'),
@@ -257,21 +263,23 @@ export class CelestialRenderer {
   }
 
   private programFor(v: VisualParams, quality: RenderQuality, textured: boolean) {
-    const body = quality === 'reference' ? -1 : CATEGORY_TO_INT[v.shaderType];
+    // Both analytic materials share one small program across stills, export and live frames.
+    const analytic = v.shaderType === 'terrestrial' && (v.specialShape === 'death_star' || v.specialShape === 'halo_ring');
+    const body = quality === 'reference' && !analytic ? -1 : CATEGORY_TO_INT[v.shaderType];
     const usePhoto = (body === 1 || body === 2) && textured;
     // Small-body raymarching is sensitive to rounding in the noise field. Keep its live math for stills too.
-    const compact = quality === 'thumbnail' && body !== 0;
-    const key = [body, usePhoto, compact].join('/');
+    const compact = quality === 'thumbnail' && body !== 0 && !analytic;
+    const key = analytic ? 'analytic' : [body, usePhoto, compact].join('/');
     let entry = this.programs.get(key);
     if (!entry) {
-      const pending = this.compileProgram(body, usePhoto, compact);
+      const pending = this.compileProgram(body, usePhoto, compact, analytic);
       const next: { pending: Promise<Program>; ready?: Program } = { pending };
       pending.then(program => { next.ready = program; }, () => {});
       this.programs.set(key, next);
       entry = next;
     }
     // Continue displaying the same full-resolution scene while its faster live program links.
-    if (quality === 'live' && !entry.ready && body !== 0) {
+    if (quality === 'live' && !entry.ready && body !== 0 && !analytic) {
       const still = this.programs.get([body, usePhoto, true].join('/'));
       if (still?.ready) return Promise.resolve(still.ready);
       if (still) return Promise.race([entry.pending, still.pending]);
@@ -351,6 +359,7 @@ export class CelestialRenderer {
     gl.uniform2f(l.uResolution, w, h);
     gl.uniform1f(l.uTime, timeSec);
     gl.uniform1i(l.uType, CATEGORY_TO_INT[v.shaderType] ?? 1);
+    if (l.uSpecialShape) gl.uniform1i(l.uSpecialShape, SPECIAL_SHAPE_TO_INT[v.specialShape ?? 'none']);
     gl.uniform2f(l.uOrbit, yaw, pitch);
     gl.uniform1f(l.uZoom, zoom);
     gl.uniform1f(l.uSeed, v.seedFloat);

@@ -557,10 +557,10 @@ export const TROPHY_DEFINITIONS: readonly TrophyDefinition[] = [
     '收集不同的真实天体编号。',
     'Collect distinct real catalog IDs.',
   ),
-    trophy(
-      'multiverse_pilgrim', 'collection', [1, 3, 6, 12, 20], 12,
-      '维度旅者', 'Multiverse Pilgrim', '收集不同虚构作品中的经典星球。', 'Collect distinct iconic worlds from works of fiction.',
-    ),
+  trophy(
+    'multiverse_pilgrim', 'collection', [1, 5, 15, 40, 80], 12,
+    '维度旅者', 'Multiverse Pilgrim', '收集虚构作品中的不同经典天体。', 'Collect distinct iconic worlds from works of fiction.',
+  ),
   trophy(
     'subtype_master',
     'collection',

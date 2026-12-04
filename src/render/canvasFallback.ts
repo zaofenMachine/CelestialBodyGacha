@@ -43,6 +43,59 @@ export function renderCelestial2D(
 
   ctx.save();
 
+  if (v.specialShape === 'halo_ring') {
+    ctx.translate(cx, cy);
+    ctx.rotate(-0.31);
+    ctx.scale(radius, radius);
+    const band = (back: boolean) => {
+      const start = back ? Math.PI : 0, end = start + Math.PI;
+      ctx.beginPath();
+      ctx.ellipse(0, -0.13, 1.06, 0.50, 0, start, end);
+      ctx.ellipse(0, 0.13, 1.06, 0.50, 0, end, start, true);
+      ctx.closePath();
+    };
+    band(true);
+    const coast = ctx.createLinearGradient(-1, 0, 1, 0);
+    coast.addColorStop(0, rgbStr(v.shallowOceanColor));
+    coast.addColorStop(0.52, rgbStr(v.oceanColor));
+    coast.addColorStop(1, rgbStr(v.shallowOceanColor));
+    ctx.fillStyle = coast;
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = rgbStr(v.floraColor);
+    ctx.beginPath();
+    ctx.moveTo(-0.92, -0.52);
+    ctx.bezierCurveTo(-0.57, -0.66, -0.35, -0.23, -0.12, -0.45);
+    ctx.bezierCurveTo(0.10, -0.73, 0.21, -0.28, 0.61, -0.52);
+    ctx.lineTo(0.74, -0.80);
+    ctx.lineTo(-0.92, -0.80);
+    ctx.fill();
+    ctx.strokeStyle = rgbStr(v.cloudColor, 0.78);
+    ctx.lineWidth = 0.022;
+    ctx.setLineDash([0.22, 0.07, 0.09, 0.18]);
+    ctx.beginPath();
+    ctx.ellipse(0, -0.04, 0.92, 0.45, -0.04, Math.PI, 2 * Math.PI);
+    ctx.stroke();
+    ctx.restore();
+    band(false);
+    const hull = ctx.createLinearGradient(-1, 0, 1, 0.4);
+    hull.addColorStop(0, rgbStr(v.primaryColor));
+    hull.addColorStop(0.52, rgbStr(v.secondaryColor));
+    hull.addColorStop(1, rgbStr(v.primaryColor));
+    ctx.fillStyle = hull;
+    ctx.fill();
+    ctx.strokeStyle = rgbStr(v.accentColor, 0.85);
+    ctx.lineWidth = 0.023;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(0, 0.01, 1.06, 0.50, 0, 0, Math.PI);
+    ctx.setLineDash([0.10, 0.045]);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
   if (v.shaderType === 'black_hole') {
     const bhR = radius * 0.62;
     // Gravitational lensed outer halo
@@ -381,12 +434,69 @@ export function renderCelestial2D(
     radius * 1.15,
   );
   baseGrad.addColorStop(0, rgbStr(v.primaryColor, 1));
+  if (v.specialShape === 'death_star') baseGrad.addColorStop(0.42, rgbStr(v.primaryColor));
   baseGrad.addColorStop(0.68, rgbStr(v.secondaryColor, 1));
   baseGrad.addColorStop(1, '#04060d');
   ctx.fillStyle = baseGrad;
   ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
 
-  if (v.shaderType === 'gas_giant') {
+  if (v.specialShape === 'death_star') {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(radius, radius);
+    ctx.strokeStyle = rgbStr(v.secondaryColor, 0.88);
+    ctx.lineWidth = 0.014;
+    ctx.beginPath();
+    ctx.ellipse(0, -0.46, 0.88, 0.12, 0, 0, Math.PI);
+    ctx.moveTo(0.99, 0.04);
+    ctx.ellipse(0, 0.04, 0.99, 0.14, 0, 0, Math.PI);
+    ctx.moveTo(0.89, 0.48);
+    ctx.ellipse(0, 0.48, 0.89, 0.10, 0, 0, Math.PI);
+    ctx.stroke();
+    ctx.setLineDash([0.13, 0.02, 0.05, 0.03]);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 0.32, 1.03, -0.08, 0, 2 * Math.PI);
+    ctx.moveTo(0.72, 0);
+    ctx.ellipse(0, 0, 0.72, 1, 0, 0, 2 * Math.PI);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (v.craterDepth > 0.25) {
+      ctx.strokeStyle = '#272c32';
+      ctx.lineWidth = 0.056;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 1, 0.16, 0, 0, Math.PI);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = rgbStr(v.nightGlowColor, 0.88);
+    ctx.lineWidth = 0.012;
+    ctx.setLineDash([0.027, 0.095, 0.014, 0.072]);
+    ctx.beginPath();
+    ctx.ellipse(0, 0.02, 1, 0.16, 0, 0, Math.PI);
+    ctx.stroke();
+    if (v.craterDepth > 0.3) {
+      ctx.translate(0.17, -0.4);
+      ctx.scale(1, 0.90);
+      const bowl = ctx.createRadialGradient(0.12, 0.09, 0.015, -0.02, -0.03, 0.36);
+      bowl.addColorStop(0, rgbStr(v.primaryColor));
+      bowl.addColorStop(0.83, rgbStr(v.secondaryColor));
+      bowl.addColorStop(0.96, '#263039');
+      bowl.addColorStop(1, rgbStr(v.primaryColor));
+      ctx.fillStyle = bowl;
+      ctx.beginPath();
+      ctx.arc(0, 0, 0.32, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.strokeStyle = rgbStr(v.primaryColor, 0.64);
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 0.22, 0, 2 * Math.PI);
+      ctx.stroke();
+      ctx.fillStyle = rgbStr(v.accentColor);
+      ctx.beginPath();
+      ctx.arc(0, 0, 0.026, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+    ctx.restore();
+  } else if (v.shaderType === 'gas_giant') {
     // Zonal bands
     for (let b = 0; b < 9; b++) {
       const y = cy - radius + (b / 9) * radius * 2;
@@ -437,7 +547,7 @@ export function renderCelestial2D(
   ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
 
   // Night-side city lights, L6 ecumenopolis lattice, or alien bioluminescence in 2D fallback
-  if (v.nightGlowMode === 'cities' || v.nightGlowMode === 'biolum' || v.nightGlowMode === 'ecumenopolis') {
+  if (v.specialShape !== 'death_star' && (v.nightGlowMode === 'cities' || v.nightGlowMode === 'biolum' || v.nightGlowMode === 'ecumenopolis')) {
     const ngc = v.nightGlowColor ?? [1, 0.8, 0.4];
     for (let i = 0; i < 16; i++) {
       const gx = cx + radius * (0.18 + hash2d(starSeed + i, 4.1) * 0.65);

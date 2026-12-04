@@ -278,8 +278,11 @@ export interface CompanionSystem {
   note?: LocalizedText;
 }
 
+export type SpecialShape = 'none' | 'death_star' | 'halo_ring';
+
 export interface VisualParams {
   shaderType: CelestialCategory;
+  specialShape?: SpecialShape;
   primaryColor: [number, number, number]; // 0..1 RGB
   secondaryColor: [number, number, number];
   accentColor: [number, number, number];

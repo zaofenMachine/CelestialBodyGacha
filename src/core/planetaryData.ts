@@ -13,6 +13,7 @@ import type {
   RingStyle,
 } from '../types/celestial';
 import { AU_KM, CATALOG_MOONS, CATALOG_ORBITS, DAYS_PER_YEAR } from '../data/orbits';
+import { effectiveSolvent } from './biosphere';
 import { clamp, createRng, pickOne, randFloat, randInt, randRange } from './prng';
 
 const tx = (zh: string, en: string): LocalizedText => ({ zh, en });
@@ -473,7 +474,7 @@ export function generateAtmosphereDetail(params: {
   const rng = createRng(seedHi ^ 0x4a7f219, seedLo ^ 0x31b8c5, 0xa705);
   const g = Math.max(0.02, p.surfaceGravityG);
   const scaleHeightKm = Number(clamp((p.surfaceTempK / (28.0 * g)) * 0.85, 0.8, 120).toFixed(1));
-  const effSolvent = biosphere.hasLife ? biosphere.solvent : params.candidateSolvent ?? biosphere.solvent;
+  const effSolvent = effectiveSolvent(biosphere, params.candidateSolvent);
 
   if (category === 'gas_giant') {
     if (effSolvent === 'supercritical_ocean') {
@@ -701,7 +702,7 @@ export function generateOceanDetail(params: {
     isReal,
     realCatalogId,
   } = params;
-  const effSolvent = biosphere.hasLife ? biosphere.solvent : candidateSolvent ?? biosphere.solvent;
+  const effSolvent = effectiveSolvent(biosphere, candidateSolvent);
 
   if (category !== 'terrestrial' && !(category === 'gas_giant' && subtype === 'sub_neptune' && effSolvent === 'supercritical_ocean')) {
     return {

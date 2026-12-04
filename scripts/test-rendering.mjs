@@ -9,23 +9,39 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
   page.setDefaultTimeout(90_000);
   const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
-  page.on('console', message => {
-    if (/too many active WebGL contexts|WebGL context (?:was )?lost/i.test(message.text())) errors.push(message.text());
-  });
-  await page.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, route => route.abort());
+  const observeErrors = async target => {
+    target.on('pageerror', error => errors.push(error.message));
+    target.on('console', message => {
+      if (message.type() === 'error' || /too many active WebGL contexts|WebGL.*(?:context (?:was )?lost|INVALID_)/i.test(message.text()))
+        errors.push(message.text());
+    });
+    await target.route(/^https:\/\/fonts\.googleapis\.com\//, route => route.fulfill({ contentType: 'text/css', body: '' }));
+  };
+  await observeErrors(page);
 
   // Instrument the production worker before its first frame. Count actual GL surfaces,
   // including contexts which an accidentally recreated renderer might leave behind.
   await page.context().route(/\/celestial\.worker-[^/]+\.js$/, async route => {
     const response = await route.fetch();
     const probe = `const counted = new WeakSet();
-      self.glContexts = 0;
+      self.glContexts = 0; self.shapeFrames = {}; self.glErrors = [];
       const context = OffscreenCanvas.prototype.getContext;
       OffscreenCanvas.prototype.getContext = function(type, ...args) {
         const result = context.call(this, type, ...args);
-        if (result && type === 'webgl2' && !counted.has(this)) { counted.add(this); self.glContexts++; }
+        if (result && type === 'webgl2' && !counted.has(this)) { counted.add(this); self.glContexts++; self.testGL = result; }
         return result;
+      };
+      const transfer = OffscreenCanvas.prototype.transferToImageBitmap;
+      OffscreenCanvas.prototype.transferToImageBitmap = function() {
+        const gl = self.testGL, program = gl.getParameter(gl.CURRENT_PROGRAM);
+        const loc = program && gl.getUniformLocation(program, 'uSpecialShape');
+        if (loc) {
+          const shape = gl.getUniform(program, loc);
+          self.shapeFrames[shape] = (self.shapeFrames[shape] || 0) + 1;
+        }
+        const err = gl.getError();
+        if (err !== gl.NO_ERROR) self.glErrors.push(err);
+        return transfer.call(this);
       };\n`;
     await route.fulfill({ response, body: probe + await response.text() });
   });
@@ -275,7 +291,7 @@ try {
   await button('真实天体').click();
   assert.equal(await button('虚构星界').getAttribute('aria-pressed'), 'false');
   assert.equal(await stage.getByRole('button', { name: '潘多拉', exact: true }).count(), 0);
-  await stage.getByText(/真实天体 \d+ \/ 70 · 虚构星界 1 \/ 20/).waitFor();
+  await stage.getByText(/真实天体 \d+ \/ 70 · 虚构星界 1 \/ 120/).waitFor();
   await button('赫罗图').click();
   await stage.locator('[data-star-point]').first().locator('circle').last().click();
   await verifyDossier(dialog, 'modal');
@@ -367,10 +383,65 @@ try {
   await button('返回观测台').click();
   await idleRenderer();
   await sharedRenderer();
+  // Exercise the published share codes in production, including the real Canvas 2D path.
+  // At the default orbit the lower center of DS-1 is opaque and the Halo aperture shows sky.
+  const verifyMegastructures = async target => {
+    await target.getByRole('button', { name: '天体图鉴', exact: true }).click();
+    const dossier = target.getByRole('dialog', { name: '3D 档案' });
+    for (const [name, code, hollow] of [
+      ['初代死星', '2G000-00000-000BM-00000-017QB', false],
+      ['04 号光环', '2G000-00000-0007C-00000-002PP', true],
+    ]) {
+      await target.getByPlaceholder(/25 位分享码/).fill(code);
+      await target.getByRole('button', { name: '导入观测', exact: true }).click();
+      const levelUp = target.getByRole('button', { name: '继续深空观测', exact: true });
+      if (await levelUp.isVisible()) await levelUp.click();
+      await dossier.getByRole('heading', { name, exact: true }).waitFor();
+      await target.waitForFunction(hollow => {
+        const canvas = document.querySelector('[role="dialog"] canvas.touch-none');
+        if (!canvas) return false;
+        const ctx = canvas.getContext('2d'), side = Math.min(canvas.width, canvas.height);
+        const w = Math.floor(side * 0.76), h = Math.floor(side * 0.76);
+        const pixels = ctx.getImageData((canvas.width-w)/2, (canvas.height-h)/2, w, h).data;
+        let bright = 0, middle = 0, count = 0;
+        for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {
+          const i = (y*w+x)*4;
+          const lit = (pixels[i] + pixels[i+1] + pixels[i+2]) / 3 > 65;
+          if (lit) bright++;
+          if (x > w*0.36 && x < w*0.49 && y > h*0.46 && y < h*0.55) {
+            count++;
+            if (lit) middle++;
+          }
+        }
+        return bright > w*h*0.01 && (hollow ? middle < count*0.14 : middle > count*0.48);
+      }, hollow);
+      const close = dossier.getByRole('button', { name: '关闭', exact: true });
+      await close.click();
+    }
+  };
+  await verifyMegastructures(page);
+  const diagnostics = await page.workers()[0].evaluate(() => ({ frames: self.shapeFrames, errors: self.glErrors }));
+  assert.ok(diagnostics.frames[1] > 0 && diagnostics.frames[2] > 0, 'both GPU materials must draw successfully');
+  assert.deepEqual(diagnostics.errors, []);
+  await sharedRenderer();
   const closed = new Promise(resolve => page.workers()[0].once('close', resolve));
   await page.close();
   await closed;
+  const fallback = await browser.newPage({ locale: 'zh-CN' });
+  fallback.setDefaultTimeout(30_000);
+  await observeErrors(fallback);
+  await fallback.addInitScript(() => {
+    window.Worker = undefined;
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+      return type === 'webgl2' ? null : get.call(this, type, ...args);
+    };
+  });
+  await fallback.goto('http://127.0.0.1:' + server.httpServer.address().port);
+  await verifyMegastructures(fallback);
+  await fallback.close();
   assert.deepEqual(errors, []);
+  console.log('Verified DS-1 and Installation 04 through share import, WebGL2 and forced Canvas 2D, with zero GL or console errors.');
   console.log('Verified unified stack, grid, binder, import, H-R and record dossiers, pole orbit/reset, gestures and mobile controls.');
   console.log('Verified both archive covers, stacked tray openings, fictional dossier, bilingual search, specimen PNG and seven GM packs.');
   console.log('Verified stock and persisted thumbnails. One worker/GL context per active document, zero main-thread WebGL contexts, idle frame requests or page errors.');

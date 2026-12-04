@@ -248,11 +248,15 @@ describe('fictional binder, records and trophies', () => {
     const b = outcome.body, card = state().cards[0], record = state().records.maxMass!;
     expect(card).toMatchObject({ isFictional: true, fictionalCatalogId: b.seedLo, fictionalWork: b.fictionalWork, fictionalMedium: b.fictionalMedium });
     expect(record).toMatchObject({ isFictional: true, fictionalCatalogId: b.seedLo, bodyUid: b.uid });
-    for (const isReal of [true, false]) {
-      const identity = { isReal, seedHi: 0, seedLo: b.seedLo, timeSliceIndex: 0 };
-      expect(reconstructBodyCached(identity)).toStrictEqual(generateBodyFromIdentity(identity));
-      expect(reconstructBodyCached(identity).uid).not.toBe(b.uid);
-    }
+    // ID 4 exists in both catalogs. The same seed also names a procedural body.
+    const sharedSeed = { seedHi: 0, seedLo: 4, timeSliceIndex: 0 };
+    const ids = [{ isReal: true }, { isReal: false }, { isReal: false, isFictional: true }].map(kind => {
+      const identity = { ...kind, ...sharedSeed };
+      const cached = reconstructBodyCached(identity);
+      expect(cached).toStrictEqual(generateBodyFromIdentity(identity));
+      return cached.uid;
+    });
+    expect(new Set(ids).size).toBe(3);
     expect(reconstructBodyCached(record)).toStrictEqual(b);
     expect(reconstructBodyCached(card)).toStrictEqual(b);
     const exported = state().exportSaveJson(), code = encodeShareCode(b);
@@ -277,7 +281,7 @@ describe('fictional binder, records and trophies', () => {
         expect(state().importShareCode(code).ok).toBe(true);
       }
       const trophy = state().getTrophyList().find(t => t.id === 'multiverse_pilgrim')!;
-      const completedTier = [1, 3, 6, 12, 20].filter(threshold => threshold <= e.catalogId).length;
+      const completedTier = [1, 5, 15, 40, 80].filter(threshold => threshold <= e.catalogId).length;
       expect(trophy).toMatchObject({ category: 'collection', currentValue: e.catalogId, completedTier, xpPerTier: 12 });
       expect(state().trophyCompletedTiers.multiverse_pilgrim).toBe(completedTier);
     }
