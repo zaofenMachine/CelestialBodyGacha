@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   DIMENSION_KEYS,
   RARITY_ORDER,
@@ -14,10 +14,12 @@ import {
   chemicallyPlausible,
 } from '../../data/anomalies';
 import { REAL_CATALOG, REAL_CATALOG_MAP } from '../../data/realCatalog';
+import { FICTIONAL_CATALOG, FICTIONAL_CATALOG_MAP } from '../../data/fictionalCatalog';
 import { createRng, hashStringToSeed64, randInt, splitMix64 } from '../prng';
 import { crc16Ccitt, decodeShareCode, encodeShareCode, type BodyIdentity } from '../shareCode';
 import { computeCelestialScore, rankToScore, scoreToRarity } from '../scoring';
 import { calculateSurvival } from '../survival';
+import { generateCompanionSystem, generateOrbitalDetail } from '../planetaryData';
 import {
   blackbodyRgb,
   generateBodyForTargetRarity,
@@ -47,6 +49,8 @@ const procedural = (seedHi: number, seedLo: number, timeSliceIndex: number): Bod
 });
 const real = (id: number, i = 0) =>
   generateBodyFromIdentity({ isReal: true, realCatalogId: id, seedHi: 0, seedLo: id, timeSliceIndex: i });
+const fictional = (id: number, i = 0) =>
+  generateBodyFromIdentity({ isReal: false, isFictional: true, fictionalCatalogId: id, seedHi: 0, seedLo: id, timeSliceIndex: i });
 const rebuild = (body: CelestialBody) => {
   const decoded = decodeShareCode(encodeShareCode(body));
   if (!decoded.ok) throw new Error(decoded.error);
@@ -129,6 +133,8 @@ describe('v1 wire format', () => {
     [procedural(0x81234567, 0xfedcba98, 15), '21093-8NKZX-Q5TK3-R0000-0163G'],
     [{ isReal: true, realCatalogId: 1, seedHi: 0, seedLo: 1, timeSliceIndex: 0 }, '30000-00000-00004-00000-0084K'],
     [procedural(0xffffffff, 0xffffffff, 15), '21ZZZ-ZZZZZ-ZZZZZ-R0000-01H0M'],
+    [{ ...procedural(0, 1, 0), isFictional: true, fictionalCatalogId: 1 }, '2G000-00000-00004-00000-01VJJ'],
+    [{ ...procedural(0xfaaaaaaa, 20, 12), isFictional: true, fictionalCatalogId: 20 }, '2HYNA-NAN00-0002K-00000-00QD1'],
   ];
   it('matches CCITT-FALSE and independently encoded big-endian Python fixtures', () => {
     expect(crc16Ccitt(new TextEncoder().encode('123456789'))).toBe(0x29b1);
@@ -168,6 +174,121 @@ describe('v1 wire format', () => {
     expect(b.seedLo).toBe(34);
     expect(rebuild(b)).toStrictEqual(b);
     expect(() => generateBodyFromIdentity({ ...id, realCatalogId: 0xffffffff })).toThrow(/catalog/i);
+  });
+  it('reserves bits 100–102 and separates the three identity namespaces', () => {
+    // Independent CRC-valid vectors for both flags, empty catalog IDs, and reserved bits.
+    for (const code of [
+      '3G000-00000-00004-00000-0159K', '2G000-00000-00000-00000-01TG8', '30000-00000-00000-00000-00969',
+      '2J000-00000-00004-00000-01Y76', '2M000-00000-00004-00000-01GST', '2R000-00000-00004-00000-01D42',
+      '2G000-00000-00004-00000-03ZKK',
+    ]) expect(decodeShareCode(code)).toEqual({ ok: false, error: 'format' });
+    for (const id of [{ ...procedural(0, 1, 0), isReal: true, isFictional: true },
+      { ...procedural(0, 1, 0), isFictional: true, fictionalCatalogId: 0 }]) {
+      expect(() => encodeShareCode(id)).toThrow(RangeError);
+      expect(() => generateBodyFromIdentity(id)).toThrow(RangeError);
+    }
+    const salted = { ...procedural(0xfaaaaaaa, 0, 12), isFictional: true, fictionalCatalogId: 20 };
+    expect(encodeShareCode(salted)).toBe('2HYNA-NAN00-0002K-00000-00QD1');
+    expect(generateBodyFromIdentity(salted)).toStrictEqual(rebuild(generateBodyFromIdentity(salted)));
+    expect(() => fictional(0xffffffff)).toThrow(/fictional catalog/i);
+    expect(encodeShareCode({ ...fixtures[0][0], isFictional: false })).toBe(fixtures[0][1]);
+  });
+});
+
+describe('fictional multiverse catalog', () => {
+  it('assigns permanent sequential IDs and supplies localized physics, ecology and paint for every world', () => {
+    const starters = FICTIONAL_CATALOG.slice(0, 20);
+    expect(FICTIONAL_CATALOG_MAP.size).toBe(FICTIONAL_CATALOG.length);
+    expect(FICTIONAL_CATALOG.map(e => e.catalogId)).toEqual(Array.from({ length: FICTIONAL_CATALOG.length }, (_, i) => i + 1));
+    expect(starters.map(e => e.name.en)).toEqual([
+      'Arrakis (Dune)', 'Trisolaris', 'Gargantua', 'Pandora', "Miller's Planet", 'Trantor', 'Solaris', 'Planet 4546B',
+      'The Wandering Earth', 'Holy Terra', 'Tatooine', 'Kamino', 'Mustafar', "Giant's Deep", 'Gallifrey', "Mann's Planet",
+      'LV-426 (Acheron)', 'Hoth', 'Caladan', 'Reach',
+    ]);
+    expect(RARITY_ORDER.map(r => starters.filter(e => e.targetRarity === r).length)).toEqual([0, 4, 6, 6, 4]);
+    for (const e of starters) {
+      expect(FICTIONAL_CATALOG_MAP.get(e.catalogId)).toBe(e);
+      expect(e.category).toBe(SUBTYPE_MAP[e.subtype].category);
+      for (const t of [e.name, e.workTitle, e.mediumTag, e.lore, e.atmosphereDetail!.summary,
+        e.oceanDetail!.summary, e.orbitalDetail!.hostSummary!, e.biosphere.ecologySummary])
+        expect(t.zh.length > 0 && t.en.length > 0).toBe(true);
+      expect(Object.keys(e.visualOverrides).length).toBeGreaterThan(3);
+      for (const detail of [e.atmosphereDetail!, e.oceanDetail!])
+        if (detail.composition.length) expect(detail.composition.reduce((sum, c) => sum + c.percent, 0)).toBeCloseTo(100);
+    }
+  });
+
+  it.each(FICTIONAL_CATALOG)('$name.en resolves from its dimensions and share code at every epoch', entry => {
+    for (let i = 0; i < 16; i++) {
+      const b = fictional(entry.catalogId, i);
+      expect(b).toMatchObject({
+        uid: 'F-' + b.idHex + '-' + i, isFictional: true, isReal: false, fictionalCatalogId: entry.catalogId,
+        fictionalWork: entry.workTitle, fictionalMedium: entry.mediumTag, lore: entry.lore, name: entry.name,
+        category: entry.category, subtype: entry.subtype, biosphere: entry.biosphere, rarity: entry.targetRarity,
+        anomalies: entry.anomalies ?? [], visual: entry.visualOverrides,
+      });
+      if (entry.atmosphereDetail) expect(b.atmosphereDetail).toEqual(entry.atmosphereDetail);
+      if (entry.oceanDetail) expect(b.oceanDetail).toEqual(entry.oceanDetail);
+      if (entry.orbitalDetail) expect(b.orbitalDetail).toMatchObject(entry.orbitalDetail);
+      if (entry.companions) expect(b.companions).toEqual(entry.companions);
+      const keys = DIMENSION_KEYS.filter(k => k !== 'longevity' || !entry.omitLongevityInScore);
+      const rank = Math.exp(keys.reduce((sum, key) => sum + Math.log(b.dimensions[key].rank), 0) / keys.length);
+      expect(b.combinedRank / rank).toBeCloseTo(1, 9);
+      expect(scoreToRarity(rankToScore(rank))).toBe(entry.targetRarity);
+      expect(b.score).toBe(rankToScore(b.combinedRank));
+      expect(finiteTree(b)).toBe(true);
+      expect(rebuild(b)).toStrictEqual(b);
+      expect(b.survival).toEqual(i === 0 && entry.survivalOverride ? entry.survivalOverride
+        : calculateSurvival(b.physics, b.category, b.subtype, b.anomalies, false, undefined, b.biosphere, b.atmosphereDetail, b.oceanDetail));
+      if (i === 0) {
+        expect(b.physics).toMatchObject({ massKg: entry.massKg, radiusKm: entry.radiusKm, atmosphereAtm: entry.atmosphereAtm,
+          surfaceTempK: entry.surfaceTempK, rotationPeriodHours: entry.rotationPeriodHours, hasSolidSurface: entry.hasSolidSurface });
+      } else if (entry.ageGyr > 0 && entry.ageGyr < entry.totalLifespanGyr) expect(b.physics.ageGyr).toBeGreaterThan(entry.ageGyr);
+    }
+  });
+  it('accepts an appended stellar entry with partial orbital data and generated physical details', () => {
+    const hostSummary = { zh: '测试双星系', en: 'Test binary' };
+    const star = { ...FICTIONAL_CATALOG[2], catalogId: 101, category: 'star', subtype: 'red_dwarf_m',
+      name: { zh: '红矮星', en: 'Red dwarf' }, massKg: 3e29, radiusKm: 139000, surfaceTempK: 3300, luminositySolar: 0.004,
+      spectralClass: 'M4 V', totalLifespanGyr: 200, rotationPeriodHours: 800, magneticFieldTesla: 0.1,
+      orbitalDetail: { hostSummary }, companions: undefined, atmosphereDetail: undefined, oceanDetail: undefined,
+      visualOverrides: { coronaIntensity: 0.4 },
+    } as const;
+    const lookup = vi.spyOn(FICTIONAL_CATALOG_MAP, 'get').mockReturnValueOnce(star);
+    try {
+      const b = fictional(star.catalogId);
+      expect(b).toMatchObject({ category: 'star', subtype: 'red_dwarf_m', isFictional: true,
+        physics: { hasSolidSurface: false, spectralClass: 'M4 V' }, visual: { shaderType: 'star', coronaIntensity: 0.4 } });
+      expect(b.companions).toEqual(generateCompanionSystem(b));
+      expect(b.orbitalDetail).toEqual({ ...generateOrbitalDetail(b), hostSummary });
+      expect(b.atmosphereDetail.summary.en).toBeTruthy();
+      expect(b.oceanDetail.hasOcean).toBe(false);
+      expect(finiteTree(b)).toBe(true);
+    } finally {
+      lookup.mockRestore();
+    }
+  });
+  it('keeps distinctive hazards, light, hosts and painted identity through the evolution scrubber', () => {
+    expect(fictional(1).survival.durationSeconds).toBe(4 * 86400);
+    expect(fictional(2).biosphere).toMatchObject({ complexityLevel: 6, kardashev: 2.15 });
+    expect(fictional(3).visual.dopplerStrength).toBeGreaterThan(0.9);
+    const pandora = fictional(4), original = structuredClone(pandora);
+    expect(pandora.survival.verdict.en).toContain('exopack');
+    expect(pandora.atmosphereDetail.composition.map(c => c.formula)).toEqual(expect.arrayContaining(['CO₂', 'H₂S']));
+    for (const p of [0, pandora.physics.lifeProgress, 0.8, 1]) {
+      const preview = previewBodyAtEvolutionProgress(pandora, p);
+      expect(preview).toMatchObject({ isFictional: true, fictionalCatalogId: 4, visual: { nightGlowMode: 'biolum',
+        nightGlowColor: pandora.visual.nightGlowColor }, orbitalDetail: { kind: 'moon_orbit', hostSummary: pandora.orbitalDetail.hostSummary } });
+      expect(finiteTree(preview)).toBe(true);
+      if (p === pandora.physics.lifeProgress) expect(preview.survival).toEqual(pandora.survival);
+      else expect(preview.physics.ageGyr).not.toBe(pandora.physics.ageGyr);
+    }
+    expect(pandora).toStrictEqual(original);
+    expect(fictional(6).visual.nightGlowMode).toBe('ecumenopolis');
+    expect(fictional(7).visual.supercriticalSheen).toBe(1);
+    expect(fictional(9)).toMatchObject({ orbitalDetail: { kind: 'rogue' }, visual: { nightGlowMode: 'cities', nightGlowColor: [0.1, 0.86, 1] } });
+    expect(fictional(10).oceanDetail.hasOcean).toBe(false);
+    expect(fictional(20).physics.surfaceGravityG).toBeCloseTo(1.08, 2);
   });
 });
 
@@ -469,8 +590,8 @@ describe('pack probabilities and guarantees', () => {
       expect(Math.abs(counts[r] - n * p[r]), r + ' draws').toBeLessThan(3.75 * sigma + 1);
     }
   });
-  it('exposes six unlock levels and six free sector packs', () => {
-    expect(packs.filter((p) => !p.isMarketOnly).map((p) => p.unlockLevel)).toEqual([1, 3, 5, 10, 15, 20]);
+  it('exposes seven unlock levels and six free sector packs', () => {
+    expect(packs.filter((p) => !p.isMarketOnly).map((p) => p.unlockLevel)).toEqual([1, 3, 5, 10, 12, 15, 20]);
     expect(packs.filter((p) => p.isMarketOnly)).toHaveLength(6);
     expect(() => rollPack('deep_rare', 1, 4, INITIAL_PITY, 12)).toThrow(/locked/);
     expect(getLevelProbabilities(1, 'deep_rare').N).toBe(0);
@@ -495,11 +616,11 @@ describe('pack probabilities and guarantees', () => {
     },
   );
   it('constructs every supported procedural pack/tier intersection without a real-catalog fallback', () => {
-    for (const pack of packs)
+    for (const pack of packs.filter(p => !p.realOnly && !p.fictionalOnly))
       for (const rarity of supported(pack))
         for (const seed of [0, 0x80000000, 0xffffffff, 81371]) {
           const b = generateBodyForTargetRarity(rarity, { ...pack, realChanceBoost: 0 }, seed);
-          expect(b.isReal).toBe(false);
+          expect(b.isReal || b.isFictional).toBeFalsy();
           expect(b.rarity).toBe(rarity);
           verifyGroup(pack, b);
           expect(rebuild(b)).toStrictEqual(b);
@@ -509,13 +630,35 @@ describe('pack probabilities and guarantees', () => {
     for (const rarity of RARITY_ORDER) {
       const b = generateBodyForTargetRarity(
         rarity,
-        { ...PACK_CATALOG.solar_nostalgia, realChanceBoost: 100 },
+        { ...PACK_CATALOG.solar_nostalgia, solarSystemOnly: true },
         754,
       );
       expect(b.isReal).toBe(true);
       expect(b.rarity).toBe(rarity);
       expect(REAL_CATALOG_MAP.get(b.realCatalogId!)?.isSolarSystem).toBe(true);
       expect(rebuild(b)).toStrictEqual(b);
+    }
+  });
+  it.each(['fictional_multiverse', 'solar_nostalgia'] as const)('%s only draws matching archive worlds and can reach every entry', id => {
+    const isFiction = id === 'fictional_multiverse', pack = PACK_CATALOG[id];
+    const catalog = isFiction ? FICTIONAL_CATALOG : REAL_CATALOG;
+    const seen = new Set<number>();
+    for (const rarity of supported(pack)) {
+      const expected = catalog.filter(entry => entry.targetRarity === rarity);
+      for (let seed = 0; seed < 256; seed++) {
+        const b = generateBodyForTargetRarity(rarity, { ...pack, realChanceBoost: 0 }, seed);
+        const catalogId = (isFiction ? b.fictionalCatalogId : b.realCatalogId)!;
+        expect(b).toMatchObject({ isReal: !isFiction, seedHi: 0, seedLo: catalogId, timeSliceIndex: 0, rarity });
+        expect(Boolean(b.isFictional)).toBe(isFiction);
+        expect(expected.some(entry => entry.catalogId === catalogId)).toBe(true);
+        expect(rebuild(b)).toStrictEqual(b);
+        seen.add(catalogId);
+      }
+    }
+    expect([...seen].sort((a, b) => a - b)).toEqual(catalog.map(e => e.catalogId));
+    if (isFiction) {
+      expect(generateBodyForTargetRarity('N', pack, 42)).toMatchObject({ rarity: 'R', isFictional: true });
+      expect(getLevelProbabilities(1, id).N).toBe(0);
     }
   });
   it('boosts discoveries in chemically eligible Goldilocks observations while preserving their identity', () => {
@@ -587,9 +730,11 @@ describe('five-minute sector market', () => {
     for (const slot of [a, c]) {
       expect(slot.packs.slice(0, 5).every(p => p.isMarketOnly && p.cardCount >= 3 && p.cardCount <= 5)).toBe(true);
     }
-    expect(a.packs[5]).toMatchObject({ id: 'solar_nostalgia' });
-    expect(c.packs[5]).toMatchObject({ id: 'goldilocks_habitable', cardCount: 2 });
-    expect(getCurrentMarketSlot(772 * window).packs[5].id).toBe('deep_rare');
+    const cycle = [['goldilocks_habitable', 2], ['solar_nostalgia', 1], ['deep_rare', 3], ['goldilocks_habitable', 2], ['fictional_multiverse', 1]];
+    for (let i = 0; i < 15; i++) {
+      const featured = getCurrentMarketSlot((770 + i) * window).packs[5];
+      expect([featured.id, featured.cardCount]).toEqual(cycle[i % 5]);
+    }
     expect(getCurrentMarketSlot(-1)).toMatchObject({ slotKey: '5m#-1', msUntilRefresh: 1 });
   });
 });

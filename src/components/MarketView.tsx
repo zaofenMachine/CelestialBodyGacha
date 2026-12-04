@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Clock, Sparkles, Store } from 'lucide-react';
 import { getCurrentMarketSlot } from '../core/gacha';
-import { UI_STRINGS, pickText } from '../i18n';
+import { UI_STRINGS, formatTraySummary, pickText } from '../i18n';
 import { useGameStore } from '../store/gameStore';
 import { PackCover } from './PackCover';
 import { emitFxBurst } from './StarfieldCanvas';
@@ -22,6 +22,7 @@ export const MarketView: React.FC = () => {
     claimMarketPack,
     setActiveTab,
     selectPack,
+    recentTrayLandingId,
     tray,
   } = useGameStore();
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -76,7 +77,7 @@ export const MarketView: React.FC = () => {
           const isClaimed = claimedIds.includes(pack.id);
 
           return (
-            <div
+            <article
               key={pack.id}
               className="glass-panel rounded-2xl p-4 flex flex-col justify-between gap-4 border border-white/12 hover:border-amber-300/35 transition-all"
             >
@@ -96,7 +97,7 @@ export const MarketView: React.FC = () => {
                     className="w-12 h-12 rounded-full border border-white/30"
                   />
                   <span className="font-mono-sci text-[10px] font-bold text-white bg-black/50 px-1.5 rounded-full mt-1.5">
-                    ×{pack.cardCount}
+                    {lang === 'zh' ? `每包 ${pack.cardCount} 张` : `${pack.cardCount} ${pack.cardCount === 1 ? 'card' : 'cards'}`}
                   </span>
                   <div className="pack-crimp-bottom absolute bottom-0 left-0 right-0 h-2 opacity-80" />
                 </div>
@@ -132,11 +133,11 @@ export const MarketView: React.FC = () => {
                 ) : (
                   <>
                     <Sparkles className="w-4 h-4" />
-                    {pickText(UI_STRINGS.claimFree, lang)} ×{pack.cardCount}
+                    {pickText(UI_STRINGS.claimFree, lang)} {lang === 'zh' ? '1 包' : '1 pack'}
                   </>
                 )}
               </button>
-            </div>
+            </article>
           );
         })}
       </div>
@@ -145,14 +146,12 @@ export const MarketView: React.FC = () => {
       {tray.length > 0 && (
         <div className="glass-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 border border-amber-300/30">
           <div className="text-xs text-slate-200">
-            {lang === 'zh'
-              ? `你的观测卡槽中当前有 ${tray.length} 个专属卡包待撕开`
-              : `You have ${tray.length} specialty pack(s) waiting in your Stage Tray`}
+            {formatTraySummary(tray, lang)}
           </div>
           <button
             type="button"
             onClick={() => {
-              const latest = tray[tray.length - 1];
+              const latest = tray.find(item => item.instanceId === recentTrayLandingId) ?? tray[tray.length - 1];
               selectPack(latest.packId, latest.instanceId);
               setActiveTab('stage');
             }}

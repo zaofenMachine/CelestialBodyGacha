@@ -339,6 +339,10 @@ export interface CelestialBody {
   seedLo: number; // uint32
   isReal: boolean;
   realCatalogId?: number;
+  isFictional?: boolean;
+  fictionalCatalogId?: number;
+  fictionalWork?: LocalizedText;
+  fictionalMedium?: LocalizedText;
   timeSliceIndex: number;
   name: LocalizedText;
   designation: string;
@@ -364,6 +368,7 @@ export interface CelestialBody {
 export type PackId =
   | 'deep_basic'
   | 'solar_nostalgia'
+  | 'fictional_multiverse'
   | 'deep_rare'
   | 'goldilocks_habitable'
   | 'compact_abyss'
@@ -392,6 +397,8 @@ export interface PackDefinition {
   previewSubtype: CelestialSubtypeId;
   realChanceBoost: number; // multiplier on real catalog chance
   solarSystemOnly?: boolean;
+  realOnly?: boolean;
+  fictionalOnly?: boolean;
   allowedCategories?: CelestialCategory[];
   allowedSubtypes?: CelestialSubtypeId[];
   civilizationBoost?: number;
@@ -416,6 +423,8 @@ export interface RecordEntry {
   rarity: Rarity;
   isReal: boolean;
   realCatalogId?: number;
+  isFictional?: boolean;
+  fictionalCatalogId?: number;
   seedHi: number;
   seedLo: number;
   timeSliceIndex: number;
@@ -426,6 +435,10 @@ export interface CompactCardRecord {
   uid: string;
   isReal: boolean;
   realCatalogId?: number;
+  isFictional?: boolean;
+  fictionalCatalogId?: number;
+  fictionalWork?: LocalizedText;
+  fictionalMedium?: LocalizedText;
   seedHi: number;
   seedLo: number;
   timeSliceIndex: number;
@@ -444,10 +457,13 @@ export interface CompactCardRecord {
 }
 
 export interface TrayPackItem {
-  instanceId: string;
+  instanceId: string; // tray:<packId>
   packId: PackId;
-  cardCount: number;
+  cardCount: number; // cards in the next opening
+  quantity: number;
+  cardQueue?: number[]; // FIFO opening sizes for stacks containing different sizes
   source: 'chest' | 'market' | 'starter';
+  sourceQueue?: TrayPackItem['source'][]; // grant origins when a stack mixes sources
   label?: LocalizedText;
 }
 

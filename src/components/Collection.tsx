@@ -16,6 +16,7 @@ import { CATEGORY_LABELS, RARITY_COLORS, UI_STRINGS, pickText } from '../i18n';
 import { SUBTYPE_MAP } from '../data/taxonomy';
 import { LIFE_COMPLEXITY_LABELS, SOLVENT_LABELS } from '../data/biosphere';
 import { REAL_CATALOG } from '../data/realCatalog';
+import { FICTIONAL_CATALOG } from '../data/fictionalCatalog';
 import { useGameStore } from '../store/gameStore';
 import { GRID_THUMB_SIZE } from '../render/thumbnails';
 import { CelestialThumb } from './CelestialThumb';
@@ -46,7 +47,7 @@ export const Collection: React.FC = () => {
   const [rarityFilter, setRarityFilter] = useState<Rarity | 'ALL'>('ALL');
   const [catFilter, setCatFilter] = useState<CelestialCategory | 'ALL'>('ALL');
   const [onlyFav, setOnlyFav] = useState(false);
-  const [onlyReal, setOnlyReal] = useState(false);
+  const [archive, setArchive] = useState<'all' | 'real' | 'fictional'>('all');
   const [onlyLife, setOnlyLife] = useState(false);
   const [sortBy, setSortBy] = useState<'newest' | 'score' | 'rarity'>('newest');
   const [search, setSearch] = useState('');
@@ -56,12 +57,13 @@ export const Collection: React.FC = () => {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const realCollectedCount = useMemo(() => {
-    const s = new Set<number>();
+  const archiveCounts = useMemo(() => {
+    const real = new Set<number>(), fictional = new Set<number>();
     for (const c of cards) {
-      if (c.isReal && c.realCatalogId !== undefined) s.add(c.realCatalogId);
+      if (c.isReal && c.realCatalogId !== undefined) real.add(c.realCatalogId);
+      if (c.isFictional && c.fictionalCatalogId !== undefined) fictional.add(c.fictionalCatalogId);
     }
-    return s.size;
+    return { real: real.size, fictional: fictional.size };
   }, [cards]);
 
   const filtered = useMemo(() => {
@@ -70,7 +72,7 @@ export const Collection: React.FC = () => {
       if (rarityFilter !== 'ALL' && c.rarity !== rarityFilter) return false;
       if (catFilter !== 'ALL' && c.category !== catFilter) return false;
       if (onlyFav && !c.favorite) return false;
-      if (onlyReal && !c.isReal) return false;
+      if (archive === 'real' && !c.isReal || archive === 'fictional' && !c.isFictional) return false;
       if (onlyLife) {
         const body = reconstructBody(c);
         if (!body.biosphere.hasLife) return false;
@@ -86,7 +88,7 @@ export const Collection: React.FC = () => {
           body.visual.dysonSwarmIntensity > 0.05 ? '戴森云 dyson' : ''
         } ${body.visual.supercriticalSheen > 0.05 ? '超临界 supercritical' : ''} L${
           body.biosphere.complexityLevel
-        }`.toLowerCase();
+        } ${body.fictionalWork?.zh ?? ''} ${body.fictionalWork?.en ?? ''} ${body.isFictional ? '虚构 fictional' : ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -100,7 +102,7 @@ export const Collection: React.FC = () => {
       }
       return b.obtainedAt - a.obtainedAt;
     });
-  }, [cards, rarityFilter, catFilter, onlyFav, onlyReal, onlyLife, sortBy, search, reconstructBody]);
+  }, [cards, rarityFilter, catFilter, onlyFav, archive, onlyLife, sortBy, search, reconstructBody]);
 
   const handleImportCode = (e: React.FormEvent) => {
     e.preventDefault();
@@ -174,8 +176,8 @@ export const Collection: React.FC = () => {
           </h2>
           <p className="text-xs text-slate-400 mt-1">
             {lang === 'zh'
-              ? `真实天体收录 ${realCollectedCount} / ${REAL_CATALOG.length} · 点击任意卡片开启 60fps 实时着色器档案`
-              : `Real Catalog ${realCollectedCount} / ${REAL_CATALOG.length} · Click any card for live 60fps 3D dossier`}
+              ? `真实天体 ${archiveCounts.real} / ${REAL_CATALOG.length} · 虚构星界 ${archiveCounts.fictional} / ${FICTIONAL_CATALOG.length}`
+              : `Real ${archiveCounts.real} / ${REAL_CATALOG.length} · Fictional ${archiveCounts.fictional} / ${FICTIONAL_CATALOG.length}`}
           </p>
         </div>
 
@@ -275,7 +277,7 @@ export const Collection: React.FC = () => {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={lang === 'zh' ? '搜索天体名称、编号或亚型...' : 'Search name, designation, subtype...'}
+              placeholder={lang === 'zh' ? '搜索天体、编号、亚型或作品…' : 'Search name, designation, subtype or work…'}
               className="w-full bg-slate-950/75 border border-white/10 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400/50"
             />
           </div>
@@ -296,15 +298,24 @@ export const Collection: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setOnlyReal((v) => !v)}
+            aria-pressed={archive === 'real'}
+            onClick={() => setArchive(archive === 'real' ? 'all' : 'real')}
             className={`text-xs px-3 py-1.5 rounded-xl border flex items-center gap-1 cursor-pointer ${
-              onlyReal
+              archive === 'real'
                 ? 'bg-amber-400/20 border-amber-300/60 text-amber-200'
                 : 'bg-slate-900/70 border-white/10 text-slate-400 hover:text-white'
             }`}
           >
             <Star className="w-3.5 h-3.5" />
             {pickText(UI_STRINGS.realBadge, lang)}
+          </button>
+
+          <button type="button" aria-pressed={archive === 'fictional'}
+            onClick={() => setArchive(archive === 'fictional' ? 'all' : 'fictional')}
+            className={`text-xs px-3 py-1.5 rounded-xl border flex items-center gap-1 cursor-pointer ${archive === 'fictional'
+              ? 'bg-fuchsia-500/20 border-fuchsia-300/60 text-fuchsia-200'
+              : 'bg-slate-900/70 border-white/10 text-slate-400 hover:text-white'}`}>
+            <span aria-hidden="true">✦</span>{lang === 'zh' ? '虚构星界' : 'Fictional'}
           </button>
 
           <button
@@ -486,6 +497,7 @@ function CollectionTile({ rec, lang }: { rec: CompactCardRecord; lang: Language 
                 ★
               </span>
             )}
+            {body.isFictional && <span className="fictional-badge" title={lang === 'zh' ? '虚构星界' : 'Fictional'}>✦</span>}
             {rec.favorite && (
               <span className="text-[10px] text-rose-400 bg-black/65 rounded-full p-1">
                 <Heart className="w-2.5 h-2.5" fill="currentColor" />

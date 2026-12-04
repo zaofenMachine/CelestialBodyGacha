@@ -16,7 +16,7 @@ import { SUBTYPE_MAP } from '../data/taxonomy';
 import { LIFE_COMPLEXITY_LABELS } from '../data/biosphere';
 import { GRID_THUMB_SIZE, requestThumbnail } from '../render/thumbnails';
 import { PackCover } from './PackCover';
-import { RARITY_COLORS, UI_STRINGS, pickText } from '../i18n';
+import { RARITY_COLORS, UI_STRINGS, formatTraySummary, pickText } from '../i18n';
 import { ENERGY_REFILL_MS, MAX_PACK_ENERGY, useGameStore, type PullOutcomeItem } from '../store/gameStore';
 import { CelestialThumb } from './CelestialThumb';
 import { CelestialCard } from './CelestialCard';
@@ -28,6 +28,7 @@ const PERMANENT_PACK_IDS: PackId[] = [
   'solar_nostalgia',
   'deep_rare',
   'goldilocks_habitable',
+  'fictional_multiverse',
   'compact_abyss',
   'legendary_gravwave',
 ];
@@ -639,7 +640,7 @@ export const PackOpener: React.FC = () => {
             >
               <Sparkles className="w-4 h-4 text-amber-300" />
               {activeTrayItem
-                ? `${lang === 'zh' ? '开启卡槽包' : 'Open Tray Pack'} ×${activeCardCount}`
+                ? lang === 'zh' ? `开启卡槽包 ×1（余 ${activeTrayItem.quantity} 包）` : `Open Tray Pack ×1 (${activeTrayItem.quantity} left)`
                 : pickText(UI_STRINGS.singlePull, lang)}
             </button>
 
@@ -674,7 +675,7 @@ export const PackOpener: React.FC = () => {
               <div className="flex items-center justify-between px-1 mb-2">
                 <span className="text-[11px] uppercase tracking-wider text-amber-200/90 font-semibold flex items-center gap-1.5">
                   <Gift className="w-3.5 h-3.5" />
-                  {lang === 'zh' ? `专属卡槽 (${tray.length})` : `Specialty Pack Tray (${tray.length})`}
+                  {formatTraySummary(tray, lang)}
                 </span>
                 {activeTrayItem && (
                   <button
@@ -695,6 +696,8 @@ export const PackOpener: React.FC = () => {
                     <button
                       key={item.instanceId}
                       type="button"
+                      aria-pressed={isSel}
+                      title={item.label && pickText(item.label, lang)}
                       onClick={() => {
                         audioSynth.playHoverTick();
                         selectPack(item.packId, item.instanceId);
@@ -704,22 +707,23 @@ export const PackOpener: React.FC = () => {
                         isSel
                           ? 'border-amber-300 bg-amber-400/15 shadow-[0_0_20px_rgba(251,191,36,0.28)]'
                           : 'border-white/12 bg-slate-900/75 hover:border-white/30'
-                      } ${isNewLanded ? 'tray-landed' : ''}`}
+                      } ${item.quantity > 1 ? 'tray-stacked' : ''} ${isNewLanded ? 'tray-landed' : ''}`}
                     >
                       <div className="flex items-center justify-between mb-1">
                         <span
                           className="w-2.5 h-2.5 rounded-full"
                           style={{ backgroundColor: pDef.foilTint }}
                         />
-                        <span className="font-mono-sci text-[10px] font-bold text-amber-200">
-                          ×{item.cardCount}
+                        <span className={`rounded-full px-1.5 border font-mono-sci text-[10px] font-bold ${item.quantity > 1
+                          ? 'border-amber-300/70 bg-amber-400/20 text-amber-100 shadow-[0_0_8px_#fbbf2455]' : 'border-slate-600 text-slate-300'}`}>
+                          ×{item.quantity} {lang === 'zh' ? '包' : item.quantity === 1 ? 'pack' : 'packs'}
                         </span>
                       </div>
                       <div className="text-xs font-bold text-white truncate">
                         {pickText(pDef.name, lang)}
                       </div>
                       <div className="text-[10px] text-slate-400 truncate mt-0.5">
-                        {item.label ? pickText(item.label, lang) : pickText(pDef.subtitle, lang)}
+                        {lang === 'zh' ? `每包 ${item.cardCount} 张` : `${item.cardCount} ${item.cardCount === 1 ? 'card' : 'cards'} per pack`}
                       </div>
                     </button>
                   );
@@ -1019,6 +1023,12 @@ export const PackOpener: React.FC = () => {
                         {item.body.rarity}
                       </span>
                       <div className="absolute top-1.5 right-1.5 flex flex-col items-end gap-1">
+                        {item.body.isFictional && <span className="fictional-badge" title={lang === 'zh' ? '虚构星界' : 'Fictional'}>✦</span>}
+                        {item.body.isReal && (
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-400/90 text-slate-950" title={lang === 'zh' ? '真实天体' : 'Real'}>
+                            ★
+                          </span>
+                        )}
                         {item.isNew && (
                           <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/85 text-slate-950">
                             NEW

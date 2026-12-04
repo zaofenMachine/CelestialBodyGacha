@@ -76,13 +76,13 @@ export const PACK_CATALOG: Record<PackId, PackDefinition> = {
     3,
     'jovian_giant',
     gold,
-    ['太阳系怀旧包', 'Solar Nostalgia'],
-    ['回望家园', 'Close to home'],
+    ['真实星表典藏包', 'Real Cosmos Archive'],
+    ['实测天体星表', 'Real Astronomy Catalog'],
     [
-      '优先发现碎石与彗星，真实观测仅取太阳系成员。',
-      'Favours minor bodies and draws real observations from the Solar System.',
+      '每张必出人类真实观测到的宇宙天体（太阳系行星卫星与系外名星全收录）。',
+      'Every card is guaranteed to be a real observed celestial body from our Solar System and beyond.',
     ],
-    { realChanceBoost: 7, solarSystemOnly: true },
+    { realOnly: true },
   ),
   deep_rare: pack(
     'deep_rare',
@@ -116,6 +116,16 @@ export const PACK_CATALOG: Record<PackId, PackDefinition> = {
       guaranteeLife: true,
       realChanceBoost: 1.25,
     },
+  ),
+  fictional_multiverse: pack(
+    'fictional_multiverse', 12, 'temperate_terrestrial', ['#2d1444', '#862b7e', '#f5b0ff'],
+    ['幻想星界典藏包', 'Fictional Multiverse'],
+    ['跨次元星图', 'Sci-Fi & Mythic Worlds'],
+    [
+      '每张必出虚构科幻作品中的经典星球或天体（如沙丘、三体、卡冈图雅、潘多拉、4546B等），R 级起步。',
+      'Every card reveals an iconic world from sci-fi and fiction (Arrakis, Trisolaris, Gargantua, Pandora, 4546B & more), R and above.',
+    ],
+    { minRarity: 'R', guaranteedMinRarity: 'R', fictionalOnly: true },
   ),
   compact_abyss: pack(
     'compact_abyss',
@@ -293,6 +303,10 @@ export function rollPack(
 
 const WINDOW_MS = 5 * 60 * 1000;
 const sectors = Object.values(PACK_CATALOG).filter((p) => p.isMarketOnly);
+const featuredRotation = [
+  ['goldilocks_habitable', 2], ['solar_nostalgia', 1], ['deep_rare', 3],
+  ['goldilocks_habitable', 2], ['fictional_multiverse', 1],
+] as const;
 export function getCurrentMarketSlot(nowMs = Date.now()) {
   if (!Number.isFinite(nowMs)) throw new RangeError('Invalid market timestamp');
   const slotIndex = Math.floor(nowMs / WINDOW_MS),
@@ -301,7 +315,7 @@ export function getCurrentMarketSlot(nowMs = Date.now()) {
   const packs = Array.from({ length: 5 }, (_, i) => ({
     ...sectors[(i + start) % sectors.length], cardCount: randInt(rng, 3, 5),
   }));
-  const featured = slotIndex % 2 !== 0 ? 'goldilocks_habitable' : slotIndex % 4 === 0 ? 'deep_rare' : 'solar_nostalgia';
-  packs.push({ ...PACK_CATALOG[featured], cardCount: featured === 'goldilocks_habitable' ? 2 : randInt(rng, 3, 5) });
+  const [featured, cardCount] = featuredRotation[((slotIndex % 5) + 5) % 5];
+  packs.push({ ...PACK_CATALOG[featured], cardCount });
   return { slotKey: '5m#' + slotIndex, slotIndex, msUntilRefresh: (slotIndex + 1) * WINDOW_MS - nowMs, packs };
 }

@@ -1,4 +1,10 @@
-import type { CelestialCategory, Language, LocalizedText, Rarity, RecordKey } from '../types/celestial';
+import type { CelestialCategory, Language, LocalizedText, Rarity, RecordKey, TrayPackItem } from '../types/celestial';
+
+export function formatTraySummary(tray: readonly TrayPackItem[], lang: Language): string {
+  const types = tray.length, packs = tray.reduce((total, item) => total + item.quantity, 0);
+  return lang === 'zh' ? `专属卡槽 (${types} 种 · 共 ${packs} 包)`
+    : `Specialty Tray (${types} ${types === 1 ? 'type' : 'types'} · ${packs} ${packs === 1 ? 'pack' : 'packs'})`;
+}
 
 export function pickText(text: LocalizedText, lang: Language): string {
   return lang === 'zh' ? text.zh : text.en;

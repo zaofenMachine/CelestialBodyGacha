@@ -105,6 +105,9 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
   const activePhysics = evoPreview ? evoPreview.physics : body.physics;
   const activeSurvival = evoPreview ? evoPreview.survival : body.survival;
   const activeStageLabel = evoPreview ? evoPreview.stageLabel : body.timeSlice.stageLabel;
+  const moons = body.companions.moonCount;
+  const moonSummary = moons === undefined ? (lang === 'zh' ? '卫星数量未定' : 'Moon count unknown')
+    : lang === 'zh' ? `${moons} 颗卫星` : `${moons} Moon(s)`;
 
   const subtypeDef = SUBTYPE_MAP[body.subtype];
   const bio = body.biosphere;
@@ -212,6 +215,7 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                   ★ {pickText(UI_STRINGS.realBadge, lang)}
                 </span>
               )}
+              {body.isFictional && <span className="fictional-badge">✦ {lang === 'zh' ? '虚构星界' : 'FICTIONAL'}</span>}
               {body.visual.dysonSwarmIntensity > 0.05 && (
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/25 text-cyan-100 border border-cyan-300/60 backdrop-blur-md shadow-[0_0_10px_rgba(34,211,238,0.45)]">
                   ☀ {lang === 'zh' ? '戴森云' : 'Dyson Swarm'}
@@ -337,6 +341,10 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                 </div>
                 <p className="text-[11px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                   <span className="text-slate-200 font-medium">{pickText(subtypeDef.name, lang)}</span>
+                  {body.isFictional && body.fictionalWork && (
+                    <span className="rounded border border-fuchsia-400/40 bg-fuchsia-950/70 px-1.5 text-fuchsia-200"
+                      title={body.fictionalMedium && pickText(body.fictionalMedium, lang)}>{pickText(body.fictionalWork, lang)}</span>
+                  )}
                   <span>·</span>
                   <span>{pickText(CATEGORY_LABELS[body.category], lang)}</span>
                   {activePhysics.spectralClass && (
@@ -355,7 +363,7 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                       </span>
                     </>
                   )}
-                  {body.companions.kind === 'planetary_system' && (
+                  {body.companions.kind === 'planetary_system' && body.companions.moonCount !== undefined && (
                     <>
                       <span>·</span>
                       <span className="font-mono-sci text-indigo-300">
@@ -621,10 +629,8 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                     ? lang === 'zh'
                       ? `${body.companions.planetCount ?? 0} 颗行星`
                       : `${body.companions.planetCount ?? 0} Planet(s)`
-                    : body.companions.kind === 'planetary_system'
-                      ? lang === 'zh'
-                        ? `${body.companions.moonCount ?? 0} 颗卫星`
-                        : `${body.companions.moonCount ?? 0} Moon(s)`
+                      : body.companions.kind === 'planetary_system'
+                        ? moonSummary
                       : body.companions.kind === 'satellite' && body.companions.parentName
                         ? `${lang === 'zh' ? '绕行 ' : 'Orbits '}${pickText(body.companions.parentName, lang)}`
                         : body.companions.moonCount
@@ -887,11 +893,12 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
               </div>
             )}
 
-            {/* Real Catalog Astronomy Lore */}
             {body.lore && (
               <div className="rounded-xl bg-amber-500/8 border border-amber-300/20 p-3 text-xs text-slate-200 leading-relaxed">
                 <div className="text-[10px] uppercase tracking-wider text-amber-300/90 font-semibold mb-1">
-                  {lang === 'zh' ? '天文档案' : 'Astronomical Dossier'}
+                  {body.isFictional && body.fictionalWork
+                    ? (lang === 'zh' ? '虚构星界档案 · 出自' : 'Fictional Dossier · From ') + pickText(body.fictionalWork, lang)
+                    : lang === 'zh' ? '天文档案' : 'Astronomical Dossier'}
                 </div>
                 {pickText(body.lore, lang)}
               </div>

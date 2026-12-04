@@ -30,7 +30,7 @@ try {
     await route.fulfill({ response, body: probe + await response.text() });
   });
   await page.addInitScript(() => {
-    window.surveyNow = 771 * 300_000;
+    window.surveyNow = 773 * 300_000;
     Date.now = () => window.surveyNow;
     const counts = window.renderProbe = { mainGL: 0, workers: 0, pending: new Set(), stack: 0, modal: 0, live: 0, pose: {} };
     const NativeWorker = window.Worker;
@@ -60,6 +60,11 @@ try {
       if (this.canvas.matches('canvas.touch-none')) counts[this.canvas.closest('main') ? 'stack' : 'modal']++;
       return draw.apply(this, args);
     };
+    const fillText = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function(text, ...args) {
+      if (this.canvas.width === 720 && this.canvas.height === 960 && text.startsWith('✦ ')) counts.specimenWork = text;
+      return fillText.call(this, text, ...args);
+    };
     const random = Crypto.prototype.getRandomValues;
     let rollSeed = 1530580038;
     Crypto.prototype.getRandomValues = function(array) {
@@ -69,6 +74,8 @@ try {
   });
 
   const button = name => page.getByRole('button', { name, exact: true });
+  const marketOffer = name => page.locator('main article').filter({ hasText: name });
+  const claimOffer = name => marketOffer(name).getByRole('button', { name: '免费领取 1 包', exact: true });
   const dialog = page.getByRole('dialog', { name: '3D 档案' });
   const save = () => page.evaluate(() => JSON.parse(localStorage.getItem('one_in_10e24_save_v1')));
   const dismissLevelUp = async () => {
@@ -148,11 +155,19 @@ try {
     const covers = [...document.querySelectorAll('main img')];
     return covers.length === 6 && covers.every(img => img.naturalWidth === 120);
   });
-  assert.equal(await button('免费领取 ×2').count(), 1);
+  assert.equal(await marketOffer('黄金宜居与奇异生命包').getByText('每包 2 张').count(), 1);
+  for (const [slot, pack] of [[771, 'solar_nostalgia'], [774, 'fictional_multiverse']]) {
+    await page.evaluate(n => { window.surveyNow = n * 300_000; }, slot);
+    await page.waitForFunction(id => document.querySelector(`main img[src*="${id}-120"]`)?.naturalWidth === 120, pack);
+  }
+  await page.evaluate(() => { window.surveyNow = 773 * 300_000; });
+  await button('观测台').click();
+  await page.getByRole('button', { name: /幻想星界典藏包/ }).click();
+  await page.waitForFunction(() => document.querySelector('main img[src*="fictional_multiverse-220"]')?.naturalWidth === 220);
+  await button('切换回常驻卡包').click();
   assert.equal(page.workers().length, 0);
   assert.equal(await page.evaluate(() => window.renderProbe.mainGL), 0);
 
-  await button('观测台').click();
   await button('十连巡天 ×10').click();
   await waitGrid();
   assert.equal((await save()).packEnergy, 10);
@@ -225,6 +240,42 @@ try {
   assert.match(await verifyDossier(dialog, 'modal'), /0\.95–1\.67 AU/);
   assert.equal(await dialog.getByText('天文档案', { exact: true }).count(), 1);
   await button('关闭').click();
+  // Import Pandora through the UI, export the specimen and find it by either work title.
+  const addCode = stage.getByPlaceholder(/25 位分享码/);
+  await addCode.fill('2G000-00000-0000G-00000-01YV0');
+  await button('导入观测').click();
+  await dismissLevelUp();
+  await verifyDossier(dialog, 'modal');
+  await dialog.getByText('✦ 虚构星界', { exact: true }).waitFor();
+  await dialog.getByText('《阿凡达》', { exact: true }).waitFor();
+  assert.equal(await dialog.getByText('虚构星界档案 · 出自《阿凡达》', { exact: true }).count(), 1);
+  await dialog.getByRole('button', { name: '分享天体' }).click();
+  await dismissLevelUp();
+  assert.equal(await share.getByText('2G000-00000-0000G-00000-01YV0', { exact: true }).count(), 1);
+  const [download] = await Promise.all([page.waitForEvent('download'), share.getByRole('button', { name: '保存标本卡 PNG' }).click()]);
+  const chunks = [];
+  for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+  const png = Buffer.concat(chunks);
+  assert.equal(png.subarray(1, 4).toString(), 'PNG');
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [720, 960]);
+  assert.equal(await page.evaluate(() => window.renderProbe.specimenWork), '✦ 《阿凡达》');
+  await share.getByRole('button', { name: '关闭' }).click();
+  await dialog.getByRole('button', { name: '关闭' }).click();
+  await button('虚构星界').click();
+  const search = stage.getByPlaceholder(/搜索天体/);
+  for (const term of ['Avatar', '阿凡达', 'fictional', '虚构']) {
+    await search.fill(term);
+    const tile = stage.getByRole('button', { name: '潘多拉', exact: true });
+    await tile.waitFor();
+    assert.equal(await tile.getByText('✦', { exact: true }).count(), 1);
+  }
+  await search.fill('Dune');
+  assert.equal(await stage.getByRole('button', { name: '潘多拉', exact: true }).count(), 0);
+  await search.fill('');
+  await button('真实天体').click();
+  assert.equal(await button('虚构星界').getAttribute('aria-pressed'), 'false');
+  assert.equal(await stage.getByRole('button', { name: '潘多拉', exact: true }).count(), 0);
+  await stage.getByText(/真实天体 \d+ \/ 70 · 虚构星界 1 \/ 20/).waitFor();
   await button('赫罗图').click();
   await stage.locator('[data-star-point]').first().locator('circle').last().click();
   await verifyDossier(dialog, 'modal');
@@ -237,10 +288,10 @@ try {
   assert.equal(await button('单次观测 ×1').isDisabled(), true);
   await stage.getByText(/下次自动补给 00:10/).waitFor();
   await button('前往星域市场免费领包').click();
-  await button('免费领取 ×2').click();
+  await claimOffer('黄金宜居与奇异生命包').click();
   await dismissLevelUp();
   await button('立即前往观测台开启 →').click();
-  await button('开启卡槽包 ×2').click();
+  await button('开启卡槽包 ×1（余 1 包）').click();
   await stage.getByText('1 / 2', { exact: true }).waitFor();
   await dismissLevelUp();
   await verifyDossier(stage, 'stack');
@@ -274,7 +325,8 @@ try {
   await button('GM 模式').click();
   const gm = stage.locator('section').filter({ hasText: 'GM 模式 · 天文观测科技树卡包' });
   await gm.waitFor();
-  assert.equal(await gm.locator('button[aria-pressed]').count(), 6);
+  assert.equal(await gm.locator('button[aria-pressed]').count(), 7);
+  assert.equal(await gm.getByRole('button', { name: /真实星表典藏包/ }).count(), 1);
   await gm.getByRole('button', { name: /传奇引力波金包/ }).click();
   assert.equal(await button('十连巡天 ×10').isEnabled(), true);
   const chests = (await save()).pendingChests;
@@ -284,7 +336,35 @@ try {
   await button('重置市场领取').click();
   assert.equal((await save()).packEnergy, 20);
   await button('星域市场').click();
-  assert.equal(await button('免费领取 ×2').isEnabled(), true);
+  assert.equal(await claimOffer('黄金宜居与奇异生命包').isEnabled(), true);
+  await page.evaluate(() => { window.surveyNow = 774 * 300_000; });
+  await claimOffer('幻想星界典藏包').click();
+  await dismissLevelUp();
+  await stage.getByText('专属卡槽 (2 种 · 共 3 包)', { exact: true }).waitFor();
+  await button('立即前往观测台开启 →').click();
+  const stacked = stage.locator('button.tray-stacked').filter({ hasText: '幻想星界典藏包' });
+  assert.equal(await stacked.getAttribute('aria-pressed'), 'true');
+  await stacked.getByText('×2 包', { exact: true }).waitFor();
+  await stacked.getByText('每包 1 张', { exact: true }).waitFor();
+  await button('Switch language').click();
+  await stage.getByText('Specialty Tray (2 types · 3 packs)', { exact: true }).waitFor();
+  await button('Open Tray Pack ×1 (2 left)').waitFor();
+  await button('Switch language').click();
+  for (const left of [2, 1]) {
+    await button(`开启卡槽包 ×1（余 ${left} 包）`).click();
+    await stage.getByText('✦ 虚构星界', { exact: true }).waitFor();
+    await dismissLevelUp();
+    await verifyDossier(stage, 'stack');
+    await button('下一包').click();
+  }
+  await button('单次观测 ×1').waitFor();
+  assert.equal((await save()).tray.some(t => t.packId === 'fictional_multiverse'), false);
+  await gm.getByRole('button', { name: /幻想星界典藏包/ }).click();
+  await button('十连巡天 ×10').click();
+  await waitGrid();
+  assert.equal(await stage.locator('button.card-enter-pop .fictional-badge').count(), 10);
+  assert.equal((await save()).packEnergy, 20);
+  await button('返回观测台').click();
   await idleRenderer();
   await sharedRenderer();
   const closed = new Promise(resolve => page.workers()[0].once('close', resolve));
@@ -292,7 +372,8 @@ try {
   await closed;
   assert.deepEqual(errors, []);
   console.log('Verified unified stack, grid, binder, import, H-R and record dossiers, pole orbit/reset, gestures and mobile controls.');
-  console.log('Verified stock, market, GM, baked covers and persisted thumbnails. One worker/GL context per active document, zero main-thread WebGL contexts, idle frame requests or page errors.');
+  console.log('Verified both archive covers, stacked tray openings, fictional dossier, bilingual search, specimen PNG and seven GM packs.');
+  console.log('Verified stock and persisted thumbnails. One worker/GL context per active document, zero main-thread WebGL contexts, idle frame requests or page errors.');
 } finally {
   await browser?.close();
   await server.close();

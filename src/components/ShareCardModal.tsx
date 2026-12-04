@@ -20,13 +20,7 @@ export const ShareCardModal: React.FC = () => {
 
   const shareCode = useMemo(() => {
     if (!shareTarget) return '';
-    return encodeShareCode({
-      isReal: shareTarget.isReal,
-      realCatalogId: shareTarget.realCatalogId,
-      seedHi: shareTarget.seedHi,
-      seedLo: shareTarget.seedLo,
-      timeSliceIndex: shareTarget.timeSliceIndex,
-    });
+    return encodeShareCode(shareTarget);
   }, [shareTarget]);
 
   // Render high-craft downloadable Cosmic Specimen Card PNG onto canvas!
@@ -107,7 +101,7 @@ export const ShareCardModal: React.FC = () => {
     // Name & Subtype
     ctx.fillStyle = '#ffffff';
     ctx.font = '900 40px Inter, "Noto Sans SC", sans-serif';
-    ctx.fillText(pickText(shareTarget.name, lang), 52, 540);
+    ctx.fillText(pickText(shareTarget.name, lang), 52, shareTarget.isFictional ? 530 : 540, W - 104);
 
     ctx.fillStyle = '#94a3b8';
     ctx.font = '500 20px Inter, "Noto Sans SC", sans-serif';
@@ -117,8 +111,12 @@ export const ShareCardModal: React.FC = () => {
         lang,
       )}`,
       52,
-      576,
+      shareTarget.isFictional ? 558 : 576,
     );
+    if (shareTarget.isFictional && shareTarget.fictionalWork) {
+      ctx.fillStyle = '#e9b7fa';
+      ctx.fillText('✦ ' + pickText(shareTarget.fictionalWork, lang), 52, 586, W - 104);
+    }
 
     // Survival box
     ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';

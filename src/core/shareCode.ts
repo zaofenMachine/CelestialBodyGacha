@@ -3,6 +3,8 @@ import { seed64 } from './prng';
 export interface BodyIdentity {
   isReal: boolean;
   realCatalogId?: number;
+  isFictional?: boolean;
+  fictionalCatalogId?: number;
   seedHi: number;
   seedLo: number;
   timeSliceIndex: number;
@@ -38,17 +40,18 @@ function uint(value: number, max: number): boolean {
 }
 
 export function encodeShareCode(params: BodyIdentity): string {
-  const { isReal, seedHi, seedLo, timeSliceIndex } = params;
-  const low = isReal ? (params.realCatalogId ?? seedLo) : seedLo;
+  const { isReal, isFictional, seedHi, seedLo, timeSliceIndex } = params;
+  const low = (isReal ? params.realCatalogId : isFictional ? params.fictionalCatalogId : undefined) ?? seedLo;
   if (
     !uint(seedHi, 0xffffffff) ||
     !uint(seedLo, 0xffffffff) ||
     !uint(low, 0xffffffff) ||
-    (isReal && low === 0) ||
+    (isReal && isFictional) ||
+    ((isReal || isFictional) && low === 0) ||
     !uint(timeSliceIndex, 15)
   )
     throw new RangeError('Invalid card identity');
-  const header = (1n << 5n) | (BigInt(isReal) << 4n); // v1, real bit, four reserved flags
+  const header = (1n << 5n) | (BigInt(isReal) << 4n) | (BigInt(Boolean(isFictional)) << 3n);
   const payload = (header << 100n) | (seed64(seedHi, low) << 36n) | (BigInt(timeSliceIndex) << 32n);
   let word = (payload << 16n) | BigInt(checksum(payload));
   let chars = '';
@@ -69,11 +72,13 @@ export function decodeShareCode(code: string): DecodeResult {
   const payload = word >> 16n;
   if (Number(word & 65535n) !== checksum(payload)) return { ok: false, error: 'checksum' };
   if (Number(payload >> 105n) !== 1) return { ok: false, error: 'version' };
-  if ((payload >> 100n) & 15n || payload & WORD) return { ok: false, error: 'format' };
+  if ((payload >> 100n) & 7n || payload & WORD) return { ok: false, error: 'format' };
   const isReal = Boolean((payload >> 104n) & 1n);
+  const isFictional = Boolean((payload >> 103n) & 1n);
   const seedHi = Number((payload >> 68n) & WORD),
     seedLo = Number((payload >> 36n) & WORD);
-  if (isReal && !seedLo) return { ok: false, error: 'format' };
+  if ((isReal && isFictional) || ((isReal || isFictional) && !seedLo)) return { ok: false, error: 'format' };
   const data = { isReal, seedHi, seedLo, timeSliceIndex: Number((payload >> 32n) & 15n) };
+  if (isFictional) return { ok: true, data: { ...data, isFictional, fictionalCatalogId: seedLo } };
   return { ok: true, data: isReal ? { ...data, realCatalogId: seedLo } : data };
 }
