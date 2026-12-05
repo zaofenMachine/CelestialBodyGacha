@@ -56,7 +56,7 @@ export const UI_STRINGS = {
   downloadPng: { zh: '保存标本卡 PNG', en: 'Save Specimen PNG' },
   importCodePlaceholder: { zh: '输入 25 位分享码 (如 C7M4P-...)', en: 'Enter 25-char share code (e.g. C7M4P-...)' },
   importBtn: { zh: '导入观测', en: 'Import' },
-  chestReady: { zh: '观测补给箱已就绪！点击领取', en: 'Supply Chest Ready! Click to Claim' },
+  chestReady: { zh: '观测补给箱已就绪！点击一键全部领取', en: 'Supply Chests Ready! Click to Claim All' },
   levelUpTitle: { zh: '望远镜升级！', en: 'Telescope Upgraded!' },
   levelUpSubtitle: { zh: '高稀有度天体发现概率永久提升', en: 'High-rarity discovery odds permanently improved' },
   marketSubtitle: { zh: '每 5 分钟自动刷新巡天星域，完全免费领取', en: 'Claim free sector packs every 5 minutes' },

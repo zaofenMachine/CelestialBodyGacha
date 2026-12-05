@@ -9,7 +9,7 @@ import {
   Sparkles,
   Wand2,
 } from 'lucide-react';
-import type { PackId, Rarity } from '../types/celestial';
+import type { Rarity } from '../types/celestial';
 import { RARITY_ORDER } from '../types/celestial';
 import { PACK_CATALOG, getXpRequiredForLevel } from '../core/gacha';
 import { SUBTYPE_MAP } from '../data/taxonomy';
@@ -23,16 +23,6 @@ import { CelestialCard } from './CelestialCard';
 import { emitFxBurst } from './StarfieldCanvas';
 import { audioSynth } from '../render/audioSynth';
 
-const PERMANENT_PACK_IDS: PackId[] = [
-  'deep_basic',
-  'solar_nostalgia',
-  'deep_rare',
-  'goldilocks_habitable',
-  'fictional_multiverse',
-  'compact_abyss',
-  'legendary_gravwave',
-];
-
 type StagePhase = 'idle' | 'tearing' | 'splash' | 'stack' | 'grid';
 
 export const PackOpener: React.FC = () => {
@@ -43,8 +33,8 @@ export const PackOpener: React.FC = () => {
     xpPips,
     pendingChests,
     totalPulls,
-    gmMode, packEnergy, lastEnergyRefillAt, syncPackEnergy,
-    gmAddChests, gmRefillEnergy, gmResetMarketClaims, setActiveTab,
+    packEnergy, lastEnergyRefillAt, syncPackEnergy,
+    setActiveTab,
     tray,
     selectedPackId,
     activeTrayInstanceId,
@@ -88,8 +78,8 @@ export const PackOpener: React.FC = () => {
 
   const activePack = PACK_CATALOG[selectedPackId];
   const activeCardCount = activeTrayItem ? activeTrayItem.cardCount : activePack.cardCount;
-  const canPull = (count: number) => activeTrayItem ? activeTrayItem.cardCount === count : gmMode || packEnergy >= count;
-  const emptyStock = !activeTrayItem && !gmMode && packEnergy === 0;
+  const canPull = (count: number) => activeTrayItem ? activeTrayItem.cardCount === count : packEnergy >= count;
+  const emptyStock = !activeTrayItem && packEnergy === 0;
   const refillSeconds = Math.min(10, Math.max(0, Math.ceil((lastEnergyRefillAt + ENERGY_REFILL_MS - clock) / 1000)));
 
   const xpRequired = getXpRequiredForLevel(level);
@@ -348,7 +338,12 @@ export const PackOpener: React.FC = () => {
     const rect = e.currentTarget.getBoundingClientRect();
     setChestPopping(true);
     audioSynth.playChestOpen();
-    emitFxBurst(rect.left + rect.width / 2, rect.top + rect.height / 2, 'SSR', 40);
+    emitFxBurst(
+      rect.left + rect.width / 2,
+      rect.top + rect.height / 2,
+      pendingChests >= 3 ? 'UR' : 'SSR',
+      Math.min(80, 36 + pendingChests * 6),
+    );
     openPendingChest();
     window.setTimeout(() => setChestPopping(false), 450);
   };
@@ -372,7 +367,7 @@ export const PackOpener: React.FC = () => {
   const stockPanel = (
     <>
       <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-sky-200">
-        <span>{lang === 'zh' ? '基础巡天能量' : 'Survey energy'} <b className="font-mono-sci">{gmMode ? '∞' : packEnergy + ' / ' + MAX_PACK_ENERGY}</b></span>
+        <span>{lang === 'zh' ? '基础巡天能量' : 'Survey energy'} <b className="font-mono-sci">{packEnergy + ' / ' + MAX_PACK_ENERGY}</b></span>
         {emptyStock && <span className="font-mono-sci">{lang === 'zh' ? '下次自动补给' : 'Next refill'} 00:{String(refillSeconds).padStart(2, '0')}</span>}
       </div>
       {emptyStock && (
@@ -381,7 +376,7 @@ export const PackOpener: React.FC = () => {
             {lang === 'zh' ? '前往星域市场免费领包' : 'Claim a free market pack'}
           </button>
           <button type="button" disabled={pendingChests <= 0} onClick={handleChestClick} className="rounded-full border border-amber-400/40 bg-amber-950 px-3 py-2 text-amber-200 cursor-pointer disabled:opacity-40">
-            {lang === 'zh' ? '开启补给箱' : 'Open supply chest'} ({pendingChests})
+            {lang === 'zh' ? '一键领取补给箱' : 'Claim all chests'} ({pendingChests})
           </button>
         </div>
       )}
@@ -448,6 +443,7 @@ export const PackOpener: React.FC = () => {
             type="button"
             onClick={handleChestClick}
             disabled={pendingChests <= 0}
+            aria-label={pickText(UI_STRINGS.chestReady, lang)}
             title={pickText(UI_STRINGS.chestReady, lang)}
             className={`relative flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold border transition-all ${
               pendingChests > 0
@@ -730,40 +726,6 @@ export const PackOpener: React.FC = () => {
                 })}
               </div>
             </div>
-          )}
-
-          {gmMode && (
-            <section className="w-full max-w-3xl mt-5 p-3 rounded-2xl border border-violet-400/35 bg-violet-950/35">
-              <h2 className="text-xs text-violet-200 font-semibold mb-2">
-                {lang === 'zh' ? 'GM 模式 · 天文观测科技树卡包' : 'GM Mode · Observatory Tech-Tree Packs'}
-              </h2>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {PERMANENT_PACK_IDS.map(id => {
-                  const pack = PACK_CATALOG[id];
-                  const selected = !activeTrayItem && id === selectedPackId;
-                  return (
-                    <button key={id} type="button" aria-pressed={selected} onClick={() => selectPack(id)}
-                      className={'rounded-xl p-2.5 text-left border cursor-pointer ' + (selected
-                        ? 'border-amber-300/75 bg-slate-900' : 'border-white/10 bg-slate-900/65 hover:border-violet-300/50')}>
-                      <span className="flex items-center gap-2 text-xs font-bold text-white">
-                        <i className="w-2 h-2 shrink-0 rounded-full" style={{ backgroundColor: pack.foilTint }} />
-                        {pickText(pack.name, lang)}
-                      </span>
-                      <span className="mt-1 block text-[10px] text-slate-400">{pickText(pack.subtitle, lang)}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="flex flex-wrap gap-2 mt-3">
-                {[
-                  { label: lang === 'zh' ? '+3 补给箱' : '+3 supply chests', action: gmAddChests },
-                  { label: lang === 'zh' ? '补满能量' : 'Refill energy', action: gmRefillEnergy },
-                  { label: lang === 'zh' ? '重置市场领取' : 'Reset market claims', action: gmResetMarketClaims },
-                ].map(({ label, action }) => (
-                  <button key={label} type="button" onClick={action} className="text-xs text-violet-100 rounded-full border border-violet-300/30 px-3 py-1 hover:bg-violet-400/20 cursor-pointer">{label}</button>
-                ))}
-              </div>
-            </section>
           )}
         </div>
       )}

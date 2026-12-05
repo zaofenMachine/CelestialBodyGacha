@@ -185,7 +185,7 @@ export const legacyWorlds: readonly FictionalCatalogEntry[] = [
   },
   {
     catalogId: 11, name: tx('塔图因', 'Tatooine'), designation: 'Tatoo I / II · Tatooine',
-    workTitle: starWars, mediumTag: film, subtype: 'desert_planet', targetRarity: 'SR', prominenceRank: 1e11,
+    workTitle: starWars, mediumTag: film, subtype: 'desert_planet', targetRarity: 'SSR', prominenceRank: 1e11,
     ...rocky(5233, 315), massKg: 4e24, rotationPeriodHours: 23, magneticFieldTesla: 2.5e-5, atmosphereAtm: 1, esi: 0.72, ageGyr: 4.7, totalLifespanGyr: 10,
     biosphere: life(4, tx('沙漠游牧生态', 'Desert nomads'), tx('班萨兽群沿着沙民熟知的路线寻找食物。', 'Bantha herds forage along routes known to the Tusken clans.'),
       tx('兽群踪迹与蒸汽农场', 'Herd tracks and moisture farms')),
@@ -201,7 +201,7 @@ export const legacyWorlds: readonly FictionalCatalogEntry[] = [
   },
   {
     catalogId: 12, name: tx('卡米诺', 'Kamino'), designation: 'Kamino · Wild Space',
-    workTitle: starWars, mediumTag: film, subtype: 'ocean_world', targetRarity: 'SR', prominenceRank: 1e19,
+    workTitle: starWars, mediumTag: film, subtype: 'ocean_world', targetRarity: 'SSR', prominenceRank: 1e19,
     ...rocky(9850, 283), massKg: 1.18e25, rotationPeriodHours: 27, magneticFieldTesla: 3.8e-5, atmosphereAtm: 1.05, esi: 0.83, ageGyr: 4.1, totalLifespanGyr: 9,
     biosphere: life(5, tx('高脚海城', 'Stilt-city cloners'), tx('卡米诺人把白色克隆实验室架在风暴浪尖之上。', 'Kaminoan cloners build white laboratories on pylons above the crests.'),
       tx('水上平台灯网', 'Lights on offshore platforms'), { hasCityLights: true }),
@@ -217,7 +217,7 @@ export const legacyWorlds: readonly FictionalCatalogEntry[] = [
   },
   {
     catalogId: 13, name: tx('穆斯塔法', 'Mustafar'), designation: 'Mustafar · Atravis sector',
-    workTitle: starWars, mediumTag: film, subtype: 'lava_world', targetRarity: 'SR', prominenceRank: 1e3,
+    workTitle: starWars, mediumTag: film, subtype: 'lava_world', targetRarity: 'SSR', prominenceRank: 1e3,
     ...rocky(2100, 1050), massKg: 3.6e23, rotationPeriodHours: 36, magneticFieldTesla: 9e-5, atmosphereAtm: 0.87, esi: 0.09, ageGyr: 3.6, totalLifespanGyr: 8,
     biosphere: life(4, tx('耐热采掘群落', 'Heat-adapted mining communities'), tx('穆斯塔法人和熔岩蚤在冷却岩脊上行走。', 'Mustafarians and lava fleas traverse ridges of cooling rock.'),
       tx('玄武岩岛上的采掘设施', 'Mining rigs on basalt islands'), { solvent: 'dry_lithic' }),
@@ -233,7 +233,7 @@ export const legacyWorlds: readonly FictionalCatalogEntry[] = [
   },
   {
     catalogId: 14, name: tx('深巨星', "Giant's Deep"), designation: "Outer Wilds · Giant's Deep",
-    workTitle: tx('《星际拓荒》', 'Outer Wilds'), mediumTag: game, subtype: 'ocean_world', targetRarity: 'SR', prominenceRank: 1e23,
+    workTitle: tx('《星际拓荒》', 'Outer Wilds'), mediumTag: game, subtype: 'ocean_world', targetRarity: 'SSR', prominenceRank: 1e23,
     ...rocky(2, 287), massKg: 3.52e18, rotationPeriodHours: 0.4, magneticFieldTesla: 0.002, atmosphereAtm: 2.1, esi: 0.48, ageGyr: 3.7, totalLifespanGyr: 8,
     biosphere: life(3, tx('深水电场生态', 'Electric deep-water ecology'), tx('水母穿过核心周围的电场，龙卷风把漂浮岛抛出大气层。', 'Jellyfish cross the electric core barrier while cyclones loft entire islands into space.'),
       tx('电场中的水母回波', 'Jellyfish echoes within the electric field')),
@@ -249,7 +249,7 @@ export const legacyWorlds: readonly FictionalCatalogEntry[] = [
   },
   {
     catalogId: 15, name: tx('盖里弗雷', 'Gallifrey'), designation: 'Gallifrey · Kasterborous',
-    workTitle: tx('《神秘博士》', 'Doctor Who'), mediumTag: series, subtype: 'temperate_terrestrial', targetRarity: 'SR', prominenceRank: 1e16,
+    workTitle: tx('《神秘博士》', 'Doctor Who'), mediumTag: series, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e16,
     ...rocky(7400, 281), massKg: 7.9e24, rotationPeriodHours: 29, magneticFieldTesla: 4.8e-5, atmosphereAtm: 1.03, esi: 0.82, ageGyr: 7, totalLifespanGyr: 12,
     biosphere: life(6, tx('时间领主文明', 'Time Lord civilization'), tx('银叶森林外，时间领主在玻璃穹顶下守护时空档案。', 'Beyond silver-leafed forests, Time Lords keep their temporal archives beneath the Citadel dome.'),
       tx('时间涡流与穹顶灯光', 'Time-vortex and citadel emissions'), { kardashev: 2.8, floraPalette: [0.73, 0.78, 0.82], hasCityLights: true }),
@@ -264,7 +264,7 @@ export const legacyWorlds: readonly FictionalCatalogEntry[] = [
   },
   {
     catalogId: 16, name: tx('曼恩星球', "Mann's Planet"), designation: 'Gargantua · Mann',
-    workTitle: interstellar, mediumTag: film, subtype: 'ice_moon', targetRarity: 'SR', prominenceRank: 1e10,
+    workTitle: interstellar, mediumTag: film, subtype: 'ice_moon', targetRarity: 'SSR', prominenceRank: 1e10,
     ...rocky(6460, 183), massKg: 5.7e24, rotationPeriodHours: 32, magneticFieldTesla: 1.5e-5, atmosphereAtm: 0.8, esi: 0.29, ageGyr: 4.8, totalLifespanGyr: 11,
     biosphere: life(0, tx('冰冻云层', 'Frozen cloud decks'), tx('着陆队仅找到冰架与失实的宜居遥测。', 'The landing crew finds ice shelves and falsified habitability telemetry.'), tx('无可靠生命信号', 'No reliable biosignature')),
     atmosphereDetail: air(0.8, tx('含氨毒性大气中悬浮着冻结的云层。', 'Frozen cloud shelves hang in a toxic ammonia-bearing atmosphere.'), { 'N₂': 65, 'NH₃': 30, 'CO₂': 5 }),
@@ -279,7 +279,7 @@ export const legacyWorlds: readonly FictionalCatalogEntry[] = [
   },
   {
     catalogId: 17, name: tx('LV-426（阿克戎）', 'LV-426 (Acheron)'), designation: 'Zeta Reticuli · LV-426',
-    workTitle: tx('《异形》', 'Alien'), mediumTag: film, subtype: 'barren_rock', targetRarity: 'R', prominenceRank: 1e16,
+    workTitle: tx('《异形》', 'Alien'), mediumTag: film, subtype: 'barren_rock', targetRarity: 'SSR', prominenceRank: 1e16,
     ...rocky(1200, 235), massKg: 2.1e23, rotationPeriodHours: 57, magneticFieldTesla: 4e-6, atmosphereAtm: 0.7, esi: 0.21, ageGyr: 3.7, totalLifespanGyr: 8,
     biosphere: life(3, tx('废船异形巢穴', 'Derelict xenomorph nest'), tx('宿主一旦触动卵室，潜伏的寄生生命周期就会开始。', 'A host entering the egg chamber can awaken a dormant parasitic cycle.'),
       tx('休眠卵与有机树脂', 'Dormant eggs and organic resin')),
@@ -295,7 +295,7 @@ export const legacyWorlds: readonly FictionalCatalogEntry[] = [
   },
   {
     catalogId: 18, name: tx('霍斯', 'Hoth'), designation: 'Hoth VI',
-    workTitle: starWars, mediumTag: film, subtype: 'ice_moon', targetRarity: 'R', prominenceRank: 1e23,
+    workTitle: starWars, mediumTag: film, subtype: 'ice_moon', targetRarity: 'SSR', prominenceRank: 1e23,
     ...rocky(3600, 235), massKg: 1.57e24, rotationPeriodHours: 23, magneticFieldTesla: 1.6e-5, atmosphereAtm: 0.93, esi: 0.43, ageGyr: 3.7, totalLifespanGyr: 8,
     biosphere: life(3, tx('汤汤兽雪原', 'Tauntaun tundra'), tx('汤汤兽在雪洞边觅食，雪怪在冰洞中伏猎。', 'Tauntauns forage at the snowline. Wampas ambush prey near ice caves.'), tx('雪原上的温血足迹', 'Warm tracks across the snow')),
     atmosphereDetail: air(0.93, tx('冰点以下的空气可以呼吸，夜间严寒致命。', 'Sub-zero air is breathable. Temperatures plunge further at night.')),
@@ -310,7 +310,7 @@ export const legacyWorlds: readonly FictionalCatalogEntry[] = [
   },
   {
     catalogId: 19, name: tx('卡拉丹', 'Caladan'), designation: 'Delta Pavonis III',
-    workTitle: dune, mediumTag: novel, subtype: 'ocean_world', targetRarity: 'R', prominenceRank: 1e24, omitLongevityInScore: true,
+    workTitle: dune, mediumTag: novel, subtype: 'ocean_world', targetRarity: 'SSR', prominenceRank: 1e24, omitLongevityInScore: true,
     ...rocky(6350, 285), massKg: 5.88e24, rotationPeriodHours: 33, magneticFieldTesla: 3e-5, atmosphereAtm: 1.01, esi: 0.95, ageGyr: 4.45, totalLifespanGyr: 6,
     biosphere: life(5, tx('厄崔迪海岸农业', 'Atreides coastal agriculture'), tx('稻田依靠海洋降雨灌溉，海岸城堡守望洄游鱼群。', 'Ocean rain feeds rice fields below coastal castles overlooking the fishing grounds.'),
       tx('雨林植被与沃野', 'Rainforest canopy and cultivated floodplains'), { floraPalette: [0.11, 0.5, 0.29] }),
@@ -325,7 +325,7 @@ export const legacyWorlds: readonly FictionalCatalogEntry[] = [
   },
   {
     catalogId: 20, name: tx('致远星', 'Reach'), designation: 'Epsilon Eridani II',
-    workTitle: tx('《光环》', 'Halo'), mediumTag: game, subtype: 'temperate_terrestrial', targetRarity: 'R', prominenceRank: 1e24, omitLongevityInScore: true,
+    workTitle: tx('《光环》', 'Halo'), mediumTag: game, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e24, omitLongevityInScore: true,
     ...rocky(7637, 284), massKg: 9.255e24, rotationPeriodHours: 27, magneticFieldTesla: 4.2e-5, atmosphereAtm: 1.02, esi: 0.86, ageGyr: 3.8, totalLifespanGyr: 6,
     biosphere: life(5, tx('要塞殖民地', 'Fortress colony'), tx('山地牧场与军港共存，殖民者在高地饲养莫阿鸟。', 'Mountain ranches and military ports share the highlands with native moa.'),
       tx('轨道船坞和地面灯火', 'Orbital yards and surface lights'), { hasCityLights: true }),

@@ -16,7 +16,7 @@ export interface FictionalCatalogEntry {
   mediumTag: LocalizedText;
   category: CelestialCategory;
   subtype: CelestialSubtypeId;
-  targetRarity: Rarity;
+  targetRarity: 'SSR' | 'UR';
   prominenceRank?: number;
   omitLongevityInScore?: boolean;
   peakPowerWatts?: number;
@@ -126,7 +126,7 @@ type PhysicalModel = Partial<Pick<FictionalCatalogEntry, 'massKg' | 'luminosityS
 type World = Omit<FictionalCatalogEntry, keyof PhysicalModel | 'category' | 'hasSolidSurface' | 'atmosphereAtm' |
   'anomalies' | 'targetRarity'> & {
   physics: PhysicalModel;
-  targetRarity: Exclude<Rarity, 'N'>;
+  targetRarity: 'SSR' | 'UR';
   prominenceRank: number;
   atmosphereDetail: AtmosphereDetail;
   oceanDetail: OceanDetail;

@@ -94,7 +94,7 @@ export const acgWorlds = [
   }),
   world({
     catalogId: 27, name: tx('朋克洛德', 'Punklorde'), designation: 'Punklorde · 以太编辑区',
-    workTitle: rail, mediumTag: gacha, subtype: 'temperate_terrestrial', targetRarity: 'SR', prominenceRank: 1e18,
+    workTitle: rail, mediumTag: gacha, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e18,
     physics: { radiusKm: 6180, surfaceTempK: 296 },
     biosphere: life(5, tx('以太骇客', 'Aether hackers'), tx('网吧、街机厅和地下委托养活了以太编辑者。', 'Arcades, net cafés and underground commissions support aether editors.'), tx('街区几何在数据改写后突变', 'Abrupt district-scale edits'), { hasCityLights: true }),
     atmosphereDetail: air(1, tx('潮湿空气把高层招牌的霓虹散射到街面。', 'Moist air scatters the neon of rooftop signs onto the streets.')),
@@ -106,7 +106,7 @@ export const acgWorlds = [
   }),
   world({
     catalogId: 28, name: tx('庇尔波因特', 'Pier Point'), designation: 'Pier Point · 星际和平公司总部',
-    workTitle: rail, mediumTag: gacha, subtype: 'temperate_terrestrial', targetRarity: 'SR', prominenceRank: 1e18,
+    workTitle: rail, mediumTag: gacha, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e18,
     physics: { radiusKm: 6900, surfaceTempK: 292 },
     biosphere: life(5, tx('公司总部都市', 'Corporate headquarters'), tx('跨星系金融与航运部门沿办公区分层运作。', 'Finance and shipping departments coordinate interstellar business across tiers of offices.'), tx('不分昼夜的结算及航运灯带', 'Round-the-clock clearing houses and shipping lanes'), { hasCityLights: true }),
     atmosphereDetail: air(1.01, tx('白色塔群上方的高云反射整夜的办公照明。', 'High clouds above the white towers reflect office light through the night.')),
@@ -118,7 +118,7 @@ export const acgWorlds = [
   }),
   world({
     catalogId: 29, name: tx('黑塔空间站', 'Herta Space Station'), designation: 'HSS · 湛蓝星轨道',
-    workTitle: rail, mediumTag: gacha, subtype: 'barren_rock', targetRarity: 'R', prominenceRank: 1e8,
+    workTitle: rail, mediumTag: gacha, subtype: 'barren_rock', targetRarity: 'SSR', prominenceRank: 1e8,
     physics: { radiusKm: 8, surfaceTempK: 245, massKg: 2e14, ageGyr: 1e-7, totalLifespanGyr: 1e-5 },
     biosphere: life(5, tx('科员栖居舱', 'Researcher habitats'), tx('主控舱段维持科员生活，收容舱另有独立门禁。', 'The Master Control Zone supports the crew. Storage areas have independent access controls.'), tx('生命维持排热和蓝紫色舷窗', 'Life-support heat and violet-blue ports'), { hasCityLights: true }),
     atmosphereDetail: vacuum(tx('外部为真空，科员呼吸舱内循环空气。', 'The exterior is in vacuum. Crew breathe recirculated cabin air.')),
@@ -130,7 +130,7 @@ export const acgWorlds = [
   }),
   world({
     catalogId: 30, name: tx('茨冈尼亚-IV', 'Sigonia-IV'), designation: 'Sigonia IV · 荒漠边地',
-    workTitle: rail, mediumTag: gacha, subtype: 'desert_planet', targetRarity: 'R', prominenceRank: 1e24,
+    workTitle: rail, mediumTag: gacha, subtype: 'desert_planet', targetRarity: 'SSR', prominenceRank: 1e24,
     physics: { radiusKm: 5200, surfaceTempK: 318, gravityG: 0.87 },
     biosphere: life(4, tx('沙漠部族', 'Desert clans'), tx('埃维金人随水源迁徙，将降雨视为赐福。', 'Avgin communities travel between water sources and receive rainfall as a blessing.'), tx('沙地营火与短暂水洼', 'Campfires and ephemeral pools')),
     atmosphereDetail: air(0.81, tx('干热风暴压暗日光，黑雨降在赭红沙丘上。', 'Hot storms dim the sunlight and black rain falls across ochre dunes.')),
@@ -166,7 +166,7 @@ export const acgWorlds = [
   }),
   world({
     catalogId: 33, name: tx('新亚特拉 · 终焉月球', 'New Atra · Lunar Cocoon'), designation: 'Luna · 终焉之茧',
-    workTitle: impact, mediumTag: gacha, subtype: 'barren_rock', targetRarity: 'SR', prominenceRank: 1,
+    workTitle: impact, mediumTag: gacha, subtype: 'barren_rock', targetRarity: 'SSR', prominenceRank: 1,
     physics: { radiusKm: 1737.4, surfaceTempK: 230, massKg: 7.342e22, rotationPeriodHours: 655.7 },
     biosphere: life(5, tx('月面基地', 'Lunar outposts'), tx('人类依靠密闭基地活动，前文明留下的设施仍可辨认。', 'Humans work in sealed bases amid installations from the Previous Era.'), tx('基地气闸与崩坏能辐射', 'Airlocks and Honkai energy')),
     atmosphereDetail: vacuum(tx('月表近真空，环形山的阴影边缘锐利。', 'Near-vacuum preserves sharp shadows along crater rims.')),
@@ -178,7 +178,7 @@ export const acgWorlds = [
   }),
   world({
     catalogId: 34, name: tx('洛希亚 · 火星量子海', 'Oxia · Mars Quantum Sea'), designation: 'Sol IV · 瓯夏市',
-    workTitle: impact, mediumTag: gacha, subtype: 'desert_planet', targetRarity: 'R', prominenceRank: 1e24,
+    workTitle: impact, mediumTag: gacha, subtype: 'desert_planet', targetRarity: 'SSR', prominenceRank: 1e24,
     physics: { radiusKm: 3389.5, surfaceTempK: 211, massKg: 6.417e23, rotationPeriodHours: 24.62 },
     biosphere: life(5, tx('数据世界居民', 'Data-world residents'), tx('瓯夏市的日常生活延续在火星相关的数据空间中。', 'Oxia carries on its daily life inside a data space linked to Mars.'), tx('深层数据回波', 'Subsurface data echoes')),
     atmosphereDetail: air(0.006, tx('物理表面的稀薄二氧化碳携带铁锈色沙尘。', 'Thin carbon dioxide stirs iron-rich dust on physical Mars.'), { 'CO₂': 95, 'N₂': 3, Ar: 2 }, 11),
@@ -241,7 +241,7 @@ export const acgWorlds = [
   }),
   world({
     catalogId: 39, name: tx('界王星', "King Kai's Planet"), designation: 'North Kai · 北界王住所',
-    workTitle: dragon, mediumTag: anime, subtype: 'temperate_terrestrial', targetRarity: 'SR', prominenceRank: 1e6,
+    workTitle: dragon, mediumTag: anime, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e6,
     physics: { radiusKm: 0.05, gravityG: 10, surfaceTempK: 291 },
     biosphere: life(4, tx('界王的小庭院', 'King Kai’s garden'), tx('小屋以外尽是草地，巴布鲁斯绕着球面奔跑。', 'Grass surrounds the lone house. Bubbles can run clean around the globe.'), tx('一栋房屋和一圈公路', 'One house and a winding road')),
     atmosphereDetail: air(1, tx('神域把可呼吸的空气维持在小草坪上。', 'Other World keeps a breathable layer over the lawn.'), undefined, 0.012),
@@ -254,7 +254,7 @@ export const acgWorlds = [
   }),
   world({
     catalogId: 40, name: tx('破坏神比鲁斯星', "Beerus's Planet"), designation: 'Universe 7 · 破坏神圣域',
-    workTitle: tx('《龙珠超》', 'Dragon Ball Super'), mediumTag: anime, subtype: 'ocean_world', targetRarity: 'SR', prominenceRank: 1e14,
+    workTitle: tx('《龙珠超》', 'Dragon Ball Super'), mediumTag: anime, subtype: 'ocean_world', targetRarity: 'SSR', prominenceRank: 1e14,
     physics: { radiusKm: 1300, surfaceTempK: 293 },
     biosphere: life(4, tx('神树圣域', 'Divine tree sanctuary'), tx('巨树支撑神殿，维斯在水边照料起居与训练。', 'A giant tree carries the sanctuary. Whis oversees the household and training beside the water.'), tx('横跨水域的古树冠', 'An ancient canopy over the water')),
     atmosphereDetail: air(1, tx('紫色星云映在清澈的神域天空中。', 'A purple nebula shines through the clear realm sky.')),
@@ -279,7 +279,7 @@ export const acgWorlds = [
   }),
   world({
     catalogId: 42, name: tx('行星 O-50', 'Planet O-50'), designation: 'O-50 · 战士之巅',
-    workTitle: ultra, mediumTag: toku, subtype: 'ice_moon', targetRarity: 'SR', prominenceRank: 1e16,
+    workTitle: ultra, mediumTag: toku, subtype: 'ice_moon', targetRarity: 'SSR', prominenceRank: 1e16,
     physics: { radiusKm: 4850, surfaceTempK: 221, gravityG: 0.84 },
     biosphere: life(4, tx('登峰试炼者', 'Mountain aspirants'), tx('来客穿过风雪登上战士之巅，向峰顶光环求取力量。', 'Travelers brave the snow on Warrior’s Peak to seek power from its light.'), tx('孤峰顶端持续发光', 'Persistent light on a solitary peak')),
     atmosphereDetail: air(0.71, tx('稀冷空气在陡峭山脊间形成烈风。', 'Thin cold air drives fierce winds between the ridges.')),
@@ -291,7 +291,7 @@ export const acgWorlds = [
   }),
   world({
     catalogId: 43, name: tx('U40 行星', 'Planet U40'), designation: 'U40 · 乔尼亚斯故乡',
-    workTitle: tx('《乔尼亚斯奥特曼》', 'The Ultraman'), mediumTag: anime, subtype: 'temperate_terrestrial', targetRarity: 'R', prominenceRank: 1e24,
+    workTitle: tx('《乔尼亚斯奥特曼》', 'The Ultraman'), mediumTag: anime, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e24,
     physics: { radiusKm: 6620, surfaceTempK: 286 },
     biosphere: life(5, tx('U40 贤者文明', 'U40 sages'), tx('古典石城中生活着能借奥特心灵变身的族人。', 'In classical stone cities, the people draw on the Ultra Mind to transform.'), tx('大贤者圣地的集中能源', 'Concentrated energy at the sage’s sanctuary')),
     atmosphereDetail: air(1, tx('温和的空气环绕山顶神殿。', 'Temperate air surrounds the hilltop sanctuaries.')),
@@ -303,7 +303,7 @@ export const acgWorlds = [
   }),
   world({
     catalogId: 44, name: tx('阿克西斯', 'Axis'), designation: 'U.C. · 阿克西斯小行星要塞',
-    workTitle: tx('《机动战士高达》', 'Mobile Suit Gundam'), mediumTag: anime, subtype: 'metallic_asteroid', targetRarity: 'SR', prominenceRank: 1e8,
+    workTitle: tx('《机动战士高达》', 'Mobile Suit Gundam'), mediumTag: anime, subtype: 'metallic_asteroid', targetRarity: 'SSR', prominenceRank: 1e8,
     physics: { radiusKm: 11, massKg: 1.7e16, surfaceTempK: 188 },
     biosphere: life(5, tx('吉翁要塞驻军', 'Zeon garrison'), tx('人员和舰艇藏在小行星的开凿舱室中。', 'Excavated chambers shelter people and docked vessels.'), tx('船坞灯带与推进脉冲', 'Dock lights and propulsion pulses')),
     atmosphereDetail: vacuum(tx('裸岩外为真空，居住区有气密隔舱。', 'Bare rock faces vacuum above sealed habitats.')),
@@ -315,7 +315,7 @@ export const acgWorlds = [
   }),
   world({
     catalogId: 45, name: tx('PLANT 殖民卫星群', 'P.L.A.N.T.'), designation: 'Earth–Moon L5 · 沙漏殖民群',
-    workTitle: tx('《机动战士高达 SEED》', 'Gundam SEED'), mediumTag: anime, subtype: 'barren_rock', targetRarity: 'R', prominenceRank: 1e9,
+    workTitle: tx('《机动战士高达 SEED》', 'Gundam SEED'), mediumTag: anime, subtype: 'barren_rock', targetRarity: 'SSR', prominenceRank: 1e9,
     physics: { radiusKm: 30, massKg: 2.6e15, surfaceTempK: 252, ageGyr: 4e-8, totalLifespanGyr: 0.00001 },
     biosphere: life(5, tx('调整者殖民群', 'Coordinator colonies'), tx('沙漏形殖民卫星内设农田、议会和居民区。', 'Hourglass-shaped colonies enclose farms, homes and the council chambers.'), tx('成对旋转的居住区', 'Paired rotating habitats')),
     atmosphereDetail: vacuum(tx('两端的居住筒各自封存氧气和水汽。', 'Each habitat seals oxygen and water vapor inside its ends.')),
@@ -339,7 +339,7 @@ export const acgWorlds = [
   }),
   world({
     catalogId: 47, name: tx('奥丁', 'Odin'), designation: 'Odin · 银河帝国旧都',
-    workTitle: heroes, mediumTag: anime, subtype: 'temperate_terrestrial', targetRarity: 'SR', prominenceRank: 1e18,
+    workTitle: heroes, mediumTag: anime, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e18,
     physics: { radiusKm: 6600, surfaceTempK: 274 },
     biosphere: life(5, tx('帝都宫廷', 'Imperial court'), tx('宫苑、针叶林和官署从首都沿河谷延伸。', 'Palace gardens, conifers and ministries follow the valleys out of the capital.'), tx('冬季宫殿灯火', 'Palace lights in winter')),
     atmosphereDetail: air(1, tx('冷空气沿雪原南下，细雪常落在宫苑。', 'Cold air spills south from the snowfields into the palace gardens.')),
@@ -351,7 +351,7 @@ export const acgWorlds = [
   }),
   world({
     catalogId: 48, name: tx('海尼森', 'Heinessen'), designation: 'Baalat · 自由行星同盟首都',
-    workTitle: heroes, mediumTag: anime, subtype: 'ocean_world', targetRarity: 'R', prominenceRank: 1e24,
+    workTitle: heroes, mediumTag: anime, subtype: 'ocean_world', targetRarity: 'SSR', prominenceRank: 1e24,
     physics: { radiusKm: 6380, surfaceTempK: 288 },
     biosphere: life(5, tx('同盟首都圈', 'Alliance capital'), tx('议会、纪念广场和港区构成海尼森波利斯的日常生活。', 'Parliament, memorial plazas and docks shape daily life in Heinessenpolis.'), tx('沿岸港区与公共广播', 'Coastal ports and public broadcasts')),
     atmosphereDetail: air(1, tx('温和海风进入首都街区。', 'Mild marine air reaches the capital districts.')),
@@ -412,7 +412,7 @@ export const acgWorlds = [
   }),
   world({
     catalogId: 53, name: tx('欧阿星', 'Oa'), designation: 'Oa · 宇宙扇区 0',
-    workTitle: tx('《DC / 绿灯侠》', 'DC Comics'), mediumTag: comics, subtype: 'temperate_terrestrial', targetRarity: 'SR', prominenceRank: 1e18,
+    workTitle: tx('《DC / 绿灯侠》', 'DC Comics'), mediumTag: comics, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e18,
     physics: { radiusKm: 6400, surfaceTempK: 290 },
     biosphere: life(5, tx('绿灯军团总部', 'Green Lantern headquarters'), tx('宇宙守护者与来自各扇区的灯侠在同一城区工作。', 'Guardians and Lanterns from across the sectors work in the same precincts.'), tx('意志光谱的绿光', 'Green emission in the spectrum of will')),
     atmosphereDetail: air(1, tx('中央能源电池的绿光穿过首府上空。', 'Light from the Central Power Battery suffuses the capital sky.')),
@@ -424,7 +424,7 @@ export const acgWorlds = [
   }),
   world({
     catalogId: 54, name: tx('天启星', 'Apokolips'), designation: 'Fourth World · 达克赛德领地',
-    workTitle: tx('《DC》', 'DC Comics'), mediumTag: comics, subtype: 'lava_world', targetRarity: 'SR', prominenceRank: 1e12,
+    workTitle: tx('《DC》', 'DC Comics'), mediumTag: comics, subtype: 'lava_world', targetRarity: 'SSR', prominenceRank: 1e12,
     physics: { radiusKm: 7100, surfaceTempK: 640, gravityG: 1.4 },
     biosphere: life(5, tx('烈焰工厂', 'Fire-pit industries'), tx('劳工和类魔在工业废土与熔炉间生存。', 'Laborers and Parademons inhabit the industrial wastes between furnaces.'), tx('恒久燃烧的火坑', 'Unceasing fire pits')),
     atmosphereDetail: air(1.4, tx('烟尘与硫化气体笼罩炽热工区。', 'Soot and sulfurous gases choke the furnace districts.'), { 'N₂': 67, 'CO₂': 30, 'SO₂': 3 }),
@@ -436,7 +436,7 @@ export const acgWorlds = [
   }),
   world({
     catalogId: 55, name: tx('阿斯加德', 'Asgard'), designation: 'Nine Realms · 彩虹桥',
-    workTitle: tx('《漫威》', 'Marvel'), mediumTag: comics, subtype: 'temperate_terrestrial', targetRarity: 'SR', prominenceRank: 1e17,
+    workTitle: tx('《漫威》', 'Marvel'), mediumTag: comics, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e17,
     physics: { radiusKm: 2700, surfaceTempK: 289 },
     biosphere: life(5, tx('金宫与神族', 'Golden halls of the Aesir'), tx('神族在金宫议事，守门人在彩虹桥上瞭望九界。', 'The Aesir gather in golden halls while a watchman surveys the Nine Realms from the bridge.'), tx('桥端的多色光谱', 'Prismatic spectrum at the bridgehead')),
     atmosphereDetail: air(1, tx('桥光散成多层极光，悬在金色城墙上。', 'Bridge light fans into auroral curtains above the gilded walls.')),
@@ -448,7 +448,7 @@ export const acgWorlds = [
   }),
   world({
     catalogId: 56, name: tx('泰坦星', 'Titan · MCU'), designation: 'Titan · 灭霸故乡',
-    workTitle: tx('《漫威 / 复仇者联盟》', 'Marvel Cinematic Universe'), mediumTag: tx('科幻电影', 'Sci-Fi Film'), subtype: 'desert_planet', targetRarity: 'SR', prominenceRank: 1e14,
+    workTitle: tx('《漫威 / 复仇者联盟》', 'Marvel Cinematic Universe'), mediumTag: tx('科幻电影', 'Sci-Fi Film'), subtype: 'desert_planet', targetRarity: 'SSR', prominenceRank: 1e14,
     physics: { radiusKm: 6500, surfaceTempK: 307 },
     biosphere: life(0, tx('废弃都市', 'Abandoned metropolis'), tx('倾倒的建筑保留着一个消亡文明的轮廓。', 'Leaning buildings preserve the outline of a vanished civilization.'), tx('建筑残骸与断裂地基', 'Urban rubble and broken foundations'), { civStatus: 'extinct_relic' }),
     atmosphereDetail: air(0.85, tx('铜橙色沙尘使远处废墟隐没在暮光中。', 'Copper-orange dust hides distant ruins in twilight.')),
@@ -460,7 +460,7 @@ export const acgWorlds = [
   }),
   world({
     catalogId: 57, name: tx('萨卡星', 'Sakaar'), designation: 'Sakaar · 大宗师竞技场',
-    workTitle: tx('《漫威 / 雷神》', 'Marvel Cinematic Universe'), mediumTag: tx('科幻电影', 'Sci-Fi Film'), subtype: 'desert_planet', targetRarity: 'R', prominenceRank: 1e24,
+    workTitle: tx('《漫威 / 雷神》', 'Marvel Cinematic Universe'), mediumTag: tx('科幻电影', 'Sci-Fi Film'), subtype: 'desert_planet', targetRarity: 'SSR', prominenceRank: 1e24,
     physics: { radiusKm: 5330, surfaceTempK: 306 },
     biosphere: life(5, tx('拾荒者与角斗士', 'Scrappers and gladiators'), tx('拾荒者从虫洞坠物中谋生，城市围绕竞技场聚集。', 'Scrappers salvage wormhole debris for a city gathered around its arena.'), tx('不规则坠物与竞技场灯火', 'Irregular infall and arena lights')),
     atmosphereDetail: air(0.96, tx('虫洞边的洋红云气卷入赭色尘暴。', 'Magenta haze curls into ochre dust beneath the wormholes.')),

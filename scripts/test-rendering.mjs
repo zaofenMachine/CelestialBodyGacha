@@ -165,6 +165,7 @@ try {
 
   await page.goto('http://127.0.0.1:' + server.httpServer.address().port);
   await page.waitForFunction(() => document.querySelector('main img')?.naturalWidth === 220);
+  assert.equal(await page.getByRole('button', { name: /GM/i }).count(), 0);
   assert.equal(await page.getByText('GM 模式 · 天文观测科技树卡包').count(), 0);
   await button('星域市场').click();
   await page.waitForFunction(() => {
@@ -338,21 +339,19 @@ try {
   await touch.detach();
   await button('下一包').click();
   await page.setViewportSize({ width: 1440, height: 900 });
-  await button('GM 模式').click();
-  const gm = stage.locator('section').filter({ hasText: 'GM 模式 · 天文观测科技树卡包' });
-  await gm.waitFor();
-  assert.equal(await gm.locator('button[aria-pressed]').count(), 7);
-  assert.equal(await gm.getByRole('button', { name: /真实星表典藏包/ }).count(), 1);
-  await gm.getByRole('button', { name: /传奇引力波金包/ }).click();
-  assert.equal(await button('十连巡天 ×10').isEnabled(), true);
-  const chests = (await save()).pendingChests;
-  await button('+3 补给箱').click();
-  assert.equal((await save()).pendingChests, chests + 3);
-  await button('补满能量').click();
-  await button('重置市场领取').click();
-  assert.equal((await save()).packEnergy, 20);
+  // Verify GM mode is completely absent even if a forged gmMode flag is injected into localStorage.
+  await page.evaluate(() => {
+    const key = 'one_in_10e24_save_v1';
+    const raw = JSON.parse(localStorage.getItem(key) || '{}');
+    localStorage.setItem(key, JSON.stringify({ ...raw, gmMode: true }));
+  });
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('main img')?.naturalWidth === 220);
+  assert.equal(await page.getByRole('button', { name: /GM/i }).count(), 0);
+  assert.equal(await page.getByText('GM 模式 · 天文观测科技树卡包').count(), 0);
+  assert.equal('gmMode' in (await save()), false);
+  // Advance to the fictional market slot to verify stacked tray opening & SSR+ fictional floor.
   await button('星域市场').click();
-  assert.equal(await claimOffer('黄金宜居与奇异生命包').isEnabled(), true);
   await page.evaluate(() => { window.surveyNow = 774 * 300_000; });
   await claimOffer('幻想星界典藏包').click();
   await dismissLevelUp();
@@ -371,16 +370,22 @@ try {
     await stage.getByText('✦ 虚构星界', { exact: true }).waitFor();
     await dismissLevelUp();
     await verifyDossier(stage, 'stack');
+    const latest = (await save()).cards[0];
+    assert.ok(['SSR', 'UR'].includes(latest.rarity), 'fictional world must be SSR or UR');
     await button('下一包').click();
   }
   await button('单次观测 ×1').waitFor();
   assert.equal((await save()).tray.some(t => t.packId === 'fictional_multiverse'), false);
-  await gm.getByRole('button', { name: /幻想星界典藏包/ }).click();
-  await button('十连巡天 ×10').click();
-  await waitGrid();
-  assert.equal(await stage.locator('button.card-enter-pop .fictional-badge').count(), 10);
-  assert.equal((await save()).packEnergy, 20);
-  await button('返回观测台').click();
+  // Verify one-click gift button claims ALL accumulated reward chests at once.
+  const beforeChests = (await save()).pendingChests;
+  const beforeOpened = (await save()).openedChests;
+  const beforeTrayPacks = (await save()).tray.reduce((sum, item) => sum + item.quantity, 0);
+  assert.ok(beforeChests >= 2, 'expected multiple accumulated chests before one-click claim');
+  await button('观测补给箱已就绪！点击一键全部领取').click();
+  assert.equal((await save()).pendingChests, 0);
+  assert.equal((await save()).openedChests, beforeOpened + beforeChests);
+  const afterTrayPacks = (await save()).tray.reduce((sum, item) => sum + item.quantity, 0);
+  assert.equal(afterTrayPacks, beforeTrayPacks + beforeChests * 2);
   await idleRenderer();
   await sharedRenderer();
   // Exercise the published share codes in production, including the real Canvas 2D path.
@@ -443,7 +448,7 @@ try {
   assert.deepEqual(errors, []);
   console.log('Verified DS-1 and Installation 04 through share import, WebGL2 and forced Canvas 2D, with zero GL or console errors.');
   console.log('Verified unified stack, grid, binder, import, H-R and record dossiers, pole orbit/reset, gestures and mobile controls.');
-  console.log('Verified both archive covers, stacked tray openings, fictional dossier, bilingual search, specimen PNG and seven GM packs.');
+  console.log('Verified both archive covers, stacked tray openings, fictional dossier, bilingual search, specimen PNG, one-click chest claim and GM removal.');
   console.log('Verified stock and persisted thumbnails. One worker/GL context per active document, zero main-thread WebGL contexts, idle frame requests or page errors.');
 } finally {
   await browser?.close();

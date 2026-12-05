@@ -31,7 +31,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 60, name: tx('博爱之城', 'High Charity'), designation: 'High Charity · 星盟圣城',
-    workTitle: halo, mediumTag: game, subtype: 'barren_rock', targetRarity: 'SR', prominenceRank: 1,
+    workTitle: halo, mediumTag: game, subtype: 'barren_rock', targetRarity: 'SSR', prominenceRank: 1,
     physics: { radiusKm: 174, massKg: 1.2e19, surfaceTempK: 253, ageGyr: 0.000003, totalLifespanGyr: 0.001 },
     biosphere: life(5, tx('星盟流动首都', 'Covenant mobile capital'), tx('穹顶下的多物种街区围绕先行者钥匙舰建成。', 'Multi-species districts beneath the dome surround a Forerunner Keyship.'), tx('紫色穹灯与中央能流', 'Violet dome lights and central power flow')),
     atmosphereDetail: vacuum(tx('穹顶内维持适居空气，外壳直面深空。', 'The dome retains a habitable atmosphere against deep space.')),
@@ -43,7 +43,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 61, name: tx('桑赫利奥斯', 'Sanghelios'), designation: 'Urs · 桑赫利母星',
-    workTitle: halo, mediumTag: game, subtype: 'desert_planet', targetRarity: 'R', prominenceRank: 1e24,
+    workTitle: halo, mediumTag: game, subtype: 'desert_planet', targetRarity: 'SSR', prominenceRank: 1e24,
     physics: { radiusKm: 7519, surfaceTempK: 306, gravityG: 1.375, rotationPeriodHours: 29.5 },
     biosphere: life(5, tx('桑赫利城堡领', 'Sangheili keeps'), tx('氏族沿赭色岩脊筑城，航道跨过红海。', 'Clans build keeps on ochre ridges and navigate the red seas.'), tx('石垒与空港', 'Stone keeps and skyports')),
     atmosphereDetail: air(0.9, tx('三日的光穿过温暖干燥的低层空气。', 'Light from three suns passes through warm, dry lower air.')),
@@ -80,7 +80,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 64, name: tx('梅里迪亚奇点', 'Meridia Singularity'), designation: 'Meridia · 暗流体奇点',
-    workTitle: divers, mediumTag: game, subtype: 'stellar_black_hole', targetRarity: 'SR', prominenceRank: 1e16,
+    workTitle: divers, mediumTag: game, subtype: 'stellar_black_hole', targetRarity: 'SSR', prominenceRank: 1e16,
     physics: { radiusKm: 9, massKg: 6e30, surfaceTempK: 2e-8, luminositySolar: 0.002, rotationPeriodHours: 0.08, ageGyr: 1e-9, totalLifespanGyr: 0.001, magneticFieldTesla: 0 },
     biosphere: life(0, tx('坍缩后的超级虫巢', 'Collapsed supercolony'), tx('虫族超级殖民地的位置只留下时空缺口。', 'A spacetime opening occupies the former Terminid supercolony.'), tx('无可着陆的生境', 'No landable habitat')),
     atmosphereDetail: vacuum(tx('旧大气与地表在坍缩后消失。', 'The former atmosphere and surface vanished in the collapse.')),
@@ -104,7 +104,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 66, name: tx('查尔', 'Char'), designation: 'Char · 虫群主巢',
-    workTitle: starcraft, mediumTag: game, subtype: 'lava_world', targetRarity: 'SR', prominenceRank: 1e7,
+    workTitle: starcraft, mediumTag: game, subtype: 'lava_world', targetRarity: 'SSR', prominenceRank: 1e7,
     physics: { radiusKm: 5400, surfaceTempK: 425, gravityG: 1.09 },
     biosphere: life(5, tx('异虫巢群', 'Zerg hive clusters'), tx('虫毯越过火山灰地，孵化场从地下热源附近生长。', 'Creep spreads over ash beds. Hatcheries rise beside geothermal vents.'), tx('菌毯、巢腔和热孔', 'Creep mats, hive cavities and vents')),
     atmosphereDetail: air(1.2, tx('硫烟裹着火山灰，呼吸器滤芯迅速发黑。', 'Sulfurous ash quickly blackens a respirator filter.'), { 'N₂': 66, 'CO₂': 29, 'SO₂': 5 }),
@@ -116,7 +116,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 67, name: tx('克哈 IV', 'Korhal IV'), designation: 'Korhal IV · 奥古斯特格勒',
-    workTitle: starcraft, mediumTag: game, subtype: 'desert_planet', targetRarity: 'SR', prominenceRank: 1e18,
+    workTitle: starcraft, mediumTag: game, subtype: 'desert_planet', targetRarity: 'SSR', prominenceRank: 1e18,
     physics: { radiusKm: 6390, surfaceTempK: 302 },
     biosphere: life(5, tx('泰伦帝国首都', 'Dominion capital'), tx('防御工事与行政区建在核火烧结的旧地表上。', 'Fortifications and ministries stand over ground fused by nuclear fire.'), tx('首都灯网与玻璃荒地', 'Capital lights and glass plains')),
     atmosphereDetail: air(0.98, tx('沙尘在城市防御塔间形成热霾。', 'Dust hangs in the heat between defense towers.')),
@@ -128,7 +128,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 68, name: tx('玛·萨拉', 'Mar Sara'), designation: 'Sara · 联邦边境殖民地',
-    workTitle: starcraft, mediumTag: game, subtype: 'desert_planet', targetRarity: 'R', prominenceRank: 1e24,
+    workTitle: starcraft, mediumTag: game, subtype: 'desert_planet', targetRarity: 'SSR', prominenceRank: 1e24,
     physics: { radiusKm: 5600, surfaceTempK: 304, gravityG: 0.91 },
     biosphere: life(5, tx('边境矿业镇', 'Frontier mining towns'), tx('殖民者沿矿带散居，维修站为秃鹫车队补给。', 'Settlers follow mineral seams. Service stops supply passing Vulture crews.'), tx('采矿设备与公路尘迹', 'Mining rigs and dusty road trails')),
     atmosphereDetail: air(0.92, tx('干热气流把矿尘送进边境镇。', 'Dry winds carry ore dust into the frontier towns.')),
@@ -140,7 +140,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 69, name: tx('泽鲁斯', 'Zerus'), designation: 'Zerus · 原始异虫发源地',
-    workTitle: starcraft, mediumTag: game, subtype: 'lava_world', targetRarity: 'R', prominenceRank: 1e24,
+    workTitle: starcraft, mediumTag: game, subtype: 'lava_world', targetRarity: 'SSR', prominenceRank: 1e24,
     physics: { radiusKm: 5860, surfaceTempK: 311 },
     biosphere: life(4, tx('原始异虫生态', 'Primal Zerg ecology'), tx('独立族群吞食其他生命的精华，在火山林中快速演化。', 'Independent packs consume essence and evolve in the volcanic forests.'), tx('翡翠色活性池与突变种群', 'Emerald pools and rapidly changing populations')),
     atmosphereDetail: air(1.25, tx('潮湿空气从林冠升入热泉蒸汽。', 'Humid canopy air mixes with geothermal steam.')),
@@ -152,7 +152,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 70, name: tx('木炉星', 'Timber Hearth'), designation: 'Timber Hearth · 哈斯人村落',
-    workTitle: wilds, mediumTag: game, subtype: 'temperate_terrestrial', targetRarity: 'SR', prominenceRank: 1e22,
+    workTitle: wilds, mediumTag: game, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e22,
     physics: { radiusKm: 0.254, surfaceTempK: 287, gravityG: 1, rotationPeriodHours: 0.07 },
     biosphere: life(5, tx('四眼哈斯人', 'Four-eyed Hearthians'), tx('松林间的村落靠木工、篝火和航天技术维系。', 'Woodworking, campfires and spaceflight sustain a village among the pines.'), tx('村口篝火与小型发射架', 'Village campfire and launch gantry')),
     atmosphereDetail: air(1, tx('松树旁有充足氧气，水汽从间歇泉腾起。', 'Pines replenish oxygen as geysers throw up water vapor.'), undefined, 0.03),
@@ -176,7 +176,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 72, name: tx('灰烬双星', 'Ash Twin'), designation: 'Hourglass Twins · 沙漏双星之灰烬星',
-    workTitle: wilds, mediumTag: game, subtype: 'desert_planet', targetRarity: 'SR', prominenceRank: 1e23,
+    workTitle: wilds, mediumTag: game, subtype: 'desert_planet', targetRarity: 'SSR', prominenceRank: 1e23,
     physics: { radiusKm: 0.17, surfaceTempK: 326, gravityG: 0.75, rotationPeriodHours: 0.09 },
     biosphere: life(0, tx('挪麦工程遗存', 'Nomai engineering relic'), tx('传送塔随沙层降低而露出，内部工程仍在等待能量。', 'Warp towers emerge as the sand drains. The machinery within still awaits power.'), tx('密闭的核心外壳', 'Sealed core shell'), { civStatus: 'extinct_relic' }),
     atmosphereDetail: vacuum(tx('沙柱在双星之间跨越真空。', 'A column of sand crosses the vacuum between the twins.')),
@@ -188,7 +188,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 73, name: tx('黑棘星', 'Dark Bramble'), designation: 'Dark Bramble · 雾中种子',
-    workTitle: wilds, mediumTag: game, subtype: 'ice_moon', targetRarity: 'SR', prominenceRank: 1e4,
+    workTitle: wilds, mediumTag: game, subtype: 'ice_moon', targetRarity: 'SSR', prominenceRank: 1e4,
     physics: { radiusKm: 0.34, surfaceTempK: 194, gravityG: 0.28 },
     biosphere: life(3, tx('超空间荆棘', 'Extradimensional bramble'), tx('盲目鮟鱇鱼循声穿过种子内部的浓雾。', 'Blind anglerfish navigate the dense mist inside the seeds by sound.'), tx('真假难辨的雾中诱光', 'Ambiguous pinlights in the fog')),
     atmosphereDetail: air(0.17, tx('种子内充满看不穿的悬浮雾滴。', 'Suspended droplets obscure the interiors of the seeds.'), { 'N₂': 85, 'CO₂': 14, 'H₂O': 1 }, 0.04),
@@ -201,7 +201,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 74, name: tx('闯入者', 'The Interloper'), designation: 'Interloper · 长椭圆彗轨',
-    workTitle: wilds, mediumTag: game, subtype: 'long_period_comet', targetRarity: 'R', prominenceRank: 1e17,
+    workTitle: wilds, mediumTag: game, subtype: 'long_period_comet', targetRarity: 'SSR', prominenceRank: 1e17,
     physics: { radiusKm: 0.08, massKg: 3.2e9, surfaceTempK: 171, rotationPeriodHours: 0.63 },
     biosphere: life(0, tx('冰封彗核', 'Frozen comet nucleus'), tx('裂开的核心曾释放致命幽灵物质。', 'A ruptured core released lethal Ghost Matter.'), tx('核心破裂与挪麦探险遗物', 'Core rupture and Nomai expedition relics')),
     atmosphereDetail: vacuum(tx('近日加热仅产生短暂彗发。', 'Heating near perihelion raises a transient coma.')),
@@ -214,7 +214,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 75, name: tx('诺维斯', 'Nauvis'), designation: 'Nauvis · 初始工厂',
-    workTitle: tx('《异星工厂》', 'Factorio'), mediumTag: game, subtype: 'temperate_terrestrial', targetRarity: 'SR', prominenceRank: 1e18,
+    workTitle: tx('《异星工厂》', 'Factorio'), mediumTag: game, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e18,
     physics: { radiusKm: 6200, surfaceTempK: 288, gravityG: 1.02, magneticFieldTesla: 90e-6 },
     biosphere: life(3, tx('森林与虫巢', 'Forests and biter nests'), tx('森林吸收污染，扩散到虫巢的烟气会驱动噬咬虫迁攻工厂。', 'Forests absorb pollution. When it reaches biter nests, the factory attracts attacks.'), tx('污染锋面与巢穴扩张', 'Pollution fronts and spreading nests')),
     atmosphereDetail: air(1, tx('清洁空气与锅炉烟羽在林缘交汇。', 'Boiler plumes meet cleaner air along the treeline.')),
@@ -226,7 +226,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 76, name: tx('祝融星', 'Vulcanus'), designation: 'Vulcanus · 钨矿熔原',
-    workTitle: spaceAge, mediumTag: game, subtype: 'lava_world', targetRarity: 'SR', prominenceRank: 1e7,
+    workTitle: spaceAge, mediumTag: game, subtype: 'lava_world', targetRarity: 'SSR', prominenceRank: 1e7,
     physics: { radiusKm: 6290, gravityG: 4.08, surfaceTempK: 341, magneticFieldTesla: 25e-6 },
     biosphere: life(3, tx('毁灭虫领地', 'Demolisher territories'), tx('巨型毁灭虫守卫领地，穿行于火山台地与钨矿之间。', 'Enormous demolishers patrol territories between volcanic plateaus and tungsten deposits.'), tx('移动的地震波', 'Migrating seismic wakes')),
     atmosphereDetail: air(3.95, tx('浓厚热雾从硫酸喷口上升。', 'Hot haze rises from sulfuric vents.'), { 'N₂': 76, 'CO₂': 20, 'SO₂': 4 }),
@@ -238,7 +238,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 77, name: tx('雷神星', 'Fulgora'), designation: 'Fulgora · 雷暴油海',
-    workTitle: spaceAge, mediumTag: game, subtype: 'desert_planet', targetRarity: 'SR', prominenceRank: 1e17,
+    workTitle: spaceAge, mediumTag: game, subtype: 'desert_planet', targetRarity: 'SSR', prominenceRank: 1e17,
     physics: { radiusKm: 5880, surfaceTempK: 303, gravityG: 0.82, magneticFieldTesla: 99e-6 },
     biosphere: life(0, tx('雷击废墟', 'Lightning-struck ruins'), tx('失落文明的避雷设施仍保护着废料岛。', 'Lightning attractors left by a lost civilization still shelter the scrap islands.'), tx('仍在工作的古避雷器', 'Functioning ancient lightning attractors'), { civStatus: 'extinct_relic' }),
     atmosphereDetail: air(0.79, tx('夜间强电场使紫红云层频繁放电。', 'Strong nighttime fields discharge across purple-red clouds.'), { 'N₂': 83, 'CO₂': 16, Ar: 1 }),
@@ -250,7 +250,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 78, name: tx('格莱巴', 'Gleba'), designation: 'Gleba · 五足虫湿地',
-    workTitle: spaceAge, mediumTag: game, subtype: 'ocean_world', targetRarity: 'R', prominenceRank: 1e24,
+    workTitle: spaceAge, mediumTag: game, subtype: 'ocean_world', targetRarity: 'SSR', prominenceRank: 1e24,
     physics: { radiusKm: 6390, surfaceTempK: 296, gravityG: 2.04, magneticFieldTesla: 10e-6 },
     biosphere: life(3, tx('五足虫与真菌湿地', 'Pentapod fungal wetlands'), tx('农业塔收获果冻茎和美味果，营养物质在温湿环境中迅速腐烂。', 'Farms harvest jellystems and yumako. Nutrients spoil quickly in the warm wet environment.'), tx('孢子云、卵筏与彩色菌毯', 'Spore clouds, egg rafts and colored fungal mats')),
     atmosphereDetail: air(1.97, tx('饱和湿气携带孢子越过浅沼。', 'Saturated air carries spores across the shallows.')),
@@ -262,7 +262,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 79, name: tx('阿奎洛', 'Aquilo'), designation: 'Aquilo · 液氨冰海',
-    workTitle: spaceAge, mediumTag: game, subtype: 'ocean_world', targetRarity: 'SR', prominenceRank: 1e17,
+    workTitle: spaceAge, mediumTag: game, subtype: 'ocean_world', targetRarity: 'SSR', prominenceRank: 1e17,
     physics: { radiusKm: 6300, surfaceTempK: 209, gravityG: 1.53, magneticFieldTesla: 10e-6 },
     biosphere: life(0, tx('浮冰工程前哨', 'Ice-floe outpost'), tx('海洋溶剂是液氨，浮冰上的热源来自外来的工程设备。', 'Liquid ammonia is the ocean solvent. Heat on the floes comes from imported machinery.'), tx('未检出原生生命', 'No indigenous life detected'), { solvent: 'liquid_ammonia' }),
     atmosphereDetail: air(0.296, tx('冷气层在海面上形成氨雾。', 'Cold air holds ammonia mist over the sea.'), { 'N₂': 87, 'NH₃': 12, Ar: 1 }),
@@ -274,7 +274,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 80, name: tx('坎巴拉星', 'Kerbin'), designation: 'Kerbol III · 坎巴拉航天中心',
-    workTitle: ksp, mediumTag: game, subtype: 'temperate_terrestrial', targetRarity: 'SR', prominenceRank: 1e20,
+    workTitle: ksp, mediumTag: game, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e20,
     physics: { radiusKm: 600, surfaceTempK: 288, gravityG: 1, rotationPeriodHours: 5.984 },
     biosphere: life(5, tx('坎巴拉航天文明', 'Kerbal spacefarers'), tx('坎巴拉人在赤道海岸造火箭，在草原和海上回收载具。', 'Kerbals build rockets on an equatorial coast and recover craft from grassland and sea.'), tx('发射架与回收船', 'Launchpads and recovery ships')),
     atmosphereDetail: air(1, tx('海平面一标准大气压，稠密低层空气托住降落伞。', 'One atmosphere at sea level supports parachutes in the dense lower air.')),
@@ -286,7 +286,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 81, name: tx('伊芙星', 'Eve'), designation: 'Kerbol II · 紫色重力井',
-    workTitle: ksp, mediumTag: game, subtype: 'ocean_world', targetRarity: 'SR', prominenceRank: 1e8,
+    workTitle: ksp, mediumTag: game, subtype: 'ocean_world', targetRarity: 'SSR', prominenceRank: 1e8,
     physics: { radiusKm: 700, surfaceTempK: 408, gravityG: 1.7, rotationPeriodHours: 22.5 },
     biosphere: life(0, tx('无人探测区', 'Robotic survey zone'), tx('着陆器观测着紫色海岸，尚无本地生态记录。', 'Landers survey violet shores with no native ecology recorded.'), tx('气压计和海面回波', 'Barometer readings and sea echoes')),
     atmosphereDetail: air(5, tx('五标准大气压的紫色厚大气显著增加上升阻力。', 'A thick violet atmosphere at five atmospheres makes ascent costly.'), { 'CO₂': 91, 'N₂': 8, Ar: 1 }),
@@ -298,7 +298,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 82, name: tx('朱尔星', 'Jool'), designation: 'Kerbol VI · 绿色气态巨星',
-    workTitle: ksp, mediumTag: game, subtype: 'jovian_giant', targetRarity: 'R', prominenceRank: 1e15,
+    workTitle: ksp, mediumTag: game, subtype: 'jovian_giant', targetRarity: 'SSR', prominenceRank: 1e15,
     physics: { radiusKm: 6000, surfaceTempK: 200, gravityG: 0.8, rotationPeriodHours: 10 },
     biosphere: life(0, tx('巨行星云顶', 'Giant planet cloud tops'), tx('探测器只能在云带间短暂停留。', 'Probes survive only briefly below the cloud bands.'), tx('绿色纬向云带', 'Green zonal bands')),
     atmosphereDetail: air(15, tx('绿色云顶以下气压迅速升高，参考面约十五标准大气压。', 'Pressure rises rapidly below the green clouds to about fifteen atmospheres at the reference level.'), { 'H₂': 88, He: 11, 'CH₄': 1 }, 26),
@@ -310,7 +310,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 83, name: tx('雷斯星', 'Laythe'), designation: 'Jool I · 含氧海洋卫星',
-    workTitle: ksp, mediumTag: game, subtype: 'ocean_world', targetRarity: 'R', prominenceRank: 1e23,
+    workTitle: ksp, mediumTag: game, subtype: 'ocean_world', targetRarity: 'SSR', prominenceRank: 1e23,
     physics: { radiusKm: 500, surfaceTempK: 282, gravityG: 0.8, rotationPeriodHours: 14.71 },
     biosphere: life(0, tx('含氧群岛观测区', 'Oxygenated island survey'), tx('潮汐加热维持岛海环境，观测尚无原生生物实证。', 'Tidal heating helps sustain the island seas. Surveys have yet to record native organisms.'), tx('大气氧与液态海水', 'Atmospheric oxygen and liquid seas')),
     atmosphereDetail: air(0.6, tx('大气中有氧，可供喷气发动机进气。', 'Oxygen in the atmosphere supports air-breathing jet engines.')),
@@ -334,7 +334,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 85, name: tx('塞西亚', 'Thessia'), designation: 'Parnitha · 阿莎丽母星',
-    workTitle: massEffect, mediumTag: game, subtype: 'temperate_terrestrial', targetRarity: 'SR', prominenceRank: 1e18,
+    workTitle: massEffect, mediumTag: game, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e18,
     physics: { radiusKm: 5940, surfaceTempK: 298.15, gravityG: 1.1, rotationPeriodHours: 27.6 },
     biosphere: life(5, tx('阿莎丽生态圈', 'Asari biosphere'), tx('零号元素进入当地食物链，异能在阿莎丽种群中普遍存在。', 'Element zero enters the local food chain. Biotic ability is universal among the asari.'), tx('富零号元素植被', 'Element-zero-bearing vegetation')),
     atmosphereDetail: air(0.96, tx('温暖海风越过紫色植被。', 'Warm marine air passes over violet-tinted flora.')),
@@ -347,7 +347,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 86, name: tx('图岑卡', 'Tuchanka'), designation: 'Aralakh · 克洛根荒原',
-    workTitle: massEffect, mediumTag: game, subtype: 'desert_planet', targetRarity: 'R', prominenceRank: 1e24,
+    workTitle: massEffect, mediumTag: game, subtype: 'desert_planet', targetRarity: 'SSR', prominenceRank: 1e24,
     physics: { radiusKm: 8293, surfaceTempK: 345.15, gravityG: 1.14, rotationPeriodHours: 21.4 },
     biosphere: life(5, tx('克洛根氏族', 'Krogan clans'), tx('克洛根与沙虫在辐射荒土中争夺有限的栖地。', 'Krogan clans and thresher maws occupy the remaining habitats of an irradiated waste.'), tx('沙虫地震波与氏族营地', 'Thresher tremors and clan camps')),
     atmosphereDetail: air(1.1, tx('热尘与放射性沉降物笼罩旧城。', 'Hot dust and radioactive fallout hang over ruined cities.')),
@@ -360,7 +360,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 87, name: tx('兰诺克', 'Rannoch'), designation: 'Tikkun · 奎利人家园',
-    workTitle: massEffect, mediumTag: game, subtype: 'desert_planet', targetRarity: 'R', prominenceRank: 1e24,
+    workTitle: massEffect, mediumTag: game, subtype: 'desert_planet', targetRarity: 'SSR', prominenceRank: 1e24,
     physics: { radiusKm: 6021, surfaceTempK: 321.15, gravityG: 0.89, rotationPeriodHours: 32.3 },
     biosphere: life(5, tx('奎利人与桀斯', 'Quarians and geth'), tx('奎利人与本土微生物紧密共生，桀斯在同一世界诞生。', 'Quarians coevolved with native microbes. The geth first awoke on this same world.'), tx('旧居址与桀斯中继站', 'Old homesteads and geth relays')),
     atmosphereDetail: air(0.93, tx('干燥清澈的空气越过赭金色山谷。', 'Clear dry air moves through ochre-gold valleys.')),
@@ -386,7 +386,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 89, name: tx('涅索斯', 'Nessus'), designation: '7066 Nessus · Vex 转化体',
-    workTitle: destiny, mediumTag: game, subtype: 'metallic_asteroid', targetRarity: 'R', prominenceRank: 1e21,
+    workTitle: destiny, mediumTag: game, subtype: 'metallic_asteroid', targetRarity: 'SSR', prominenceRank: 1e21,
     physics: { radiusKm: 30, massKg: 1.7e17, surfaceTempK: 205 },
     biosphere: life(5, tx('Vex 辐射虫网络', 'Vex radiolaria network'), tx('红色植被沿几何废墟生长，乳白色辐射虫液淹没低谷。', 'Crimson growth covers geometric ruins above valleys flooded by milky radiolarian fluid.'), tx('转化度 92% 的机械地层', 'Machine strata at 92% conversion'), { biochemistry: 'synthetic_postbio' }),
     atmosphereDetail: air(0.32, tx('稀薄雾气覆盖改造后的台地。', 'Thin mist blankets the converted terraces.'), { 'N₂': 87, 'CO₂': 12, Ar: 1 }),
@@ -398,7 +398,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 90, name: tx('宙斯盾 VII', 'Aegis VII'), designation: 'Aegis VII · 石村号采矿区',
-    workTitle: tx('《死亡空间》', 'Dead Space'), mediumTag: game, subtype: 'barren_rock', targetRarity: 'SR', prominenceRank: 1e8,
+    workTitle: tx('《死亡空间》', 'Dead Space'), mediumTag: game, subtype: 'barren_rock', targetRarity: 'SSR', prominenceRank: 1e8,
     physics: { radiusKm: 4980, surfaceTempK: 238, gravityG: 0.83 },
     biosphere: life(5, tx('裂星采矿殖民地', 'Planet-cracking mining colony'), tx('殖民地与石村号通过矿石升运系统相连，红色神印出土于此。', 'Ore lifts link the colony to the Ishimura. The Red Marker was excavated here.'), tx('采掘断口和异常神经信号', 'Extraction scar and anomalous neural signal')),
     atmosphereDetail: air(0.24, tx('稀薄大气里漂浮着采矿尘埃。', 'Mining dust hangs in the thin atmosphere.'), { 'CO₂': 91, Ar: 7, 'N₂': 2 }),
@@ -410,7 +410,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 91, name: tx('雨迹 V', 'Petrichor V'), designation: 'Petrichor V · 传送器遗址',
-    workTitle: tx('《雨中冒险 2》', 'Risk of Rain 2'), mediumTag: game, subtype: 'temperate_terrestrial', targetRarity: 'SR', prominenceRank: 1e17,
+    workTitle: tx('《雨中冒险 2》', 'Risk of Rain 2'), mediumTag: game, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e17,
     physics: { radiusKm: 5950, surfaceTempK: 284 },
     biosphere: life(4, tx('避难世界生态', 'Refuge-world ecology'), tx('荒原石像、蜥蜴人与多种异域生物共享堡垒般的高原。', 'Golems, Lemurians and transplanted creatures share fortress-like plateaus.'), tx('古传送器与密集生命信号', 'Ancient teleporters and dense life signals')),
     atmosphereDetail: air(1.03, tx('雨幕沿玄武岩峭壁不断压低。', 'Sheets of rain descend along the basalt escarpments.')),
@@ -422,7 +422,7 @@ export const gameWorlds = [
   }),
   world({
     catalogId: 92, name: tx('潘多拉（无主之地）', 'Pandora · Borderlands'), designation: 'Pandora · 伊利迪安秘藏',
-    workTitle: tx('《无主之地》', 'Borderlands'), mediumTag: game, subtype: 'desert_planet', targetRarity: 'R', prominenceRank: 1e24,
+    workTitle: tx('《无主之地》', 'Borderlands'), mediumTag: game, subtype: 'desert_planet', targetRarity: 'SSR', prominenceRank: 1e24,
     physics: { radiusKm: 5700, surfaceTempK: 312, gravityG: 0.94 },
     biosphere: life(5, tx('恶土食物网', 'Badlands food web'), tx('变异犬群、掠夺者和秘藏猎人在废弃矿镇之间求生。', 'Skags, bandits and Vault Hunters survive between abandoned mining towns.'), tx('兽穴与废料镇灯火', 'Dens and scrap-town lamps')),
     atmosphereDetail: air(0.94, tx('炎热多尘的空气扭曲远处的山脊。', 'Hot dusty air distorts distant ridgelines.')),

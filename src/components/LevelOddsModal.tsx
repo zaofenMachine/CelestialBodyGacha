@@ -160,8 +160,8 @@ export const LevelOddsModal: React.FC = () => {
         {isLevelUp && levelUpModal && levelUpModal.chestsAwarded > 0 && (
           <div className="relative z-10 rounded-xl bg-amber-400/15 border border-amber-300/45 p-3 text-center text-xs text-amber-100 font-semibold">
             {lang === 'zh'
-              ? `获得 ${levelUpModal.chestsAwarded} 个观测补给箱！点击顶部礼盒图标领取卡包`
-              : `Awarded ${levelUpModal.chestsAwarded} Supply Chest(s)! Click the top gift icon to claim`}
+              ? `获得 ${levelUpModal.chestsAwarded} 个观测补给箱！点击顶部礼盒图标可一键全部领取`
+              : `Awarded ${levelUpModal.chestsAwarded} Supply Chest(s)! Click the top gift icon to claim all`}
           </div>
         )}
 

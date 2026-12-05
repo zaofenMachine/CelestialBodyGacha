@@ -713,6 +713,7 @@ export function generateBodyFromIdentity(params: BodyIdentity & { customName?: s
     subtype: d.id,
     anomalies,
     biosphere,
+    isFictional: Boolean(fictional),
     prominenceRank: catalog?.prominenceRank,
     omitLongevityInScore: catalog?.omitLongevityInScore,
     shockPressureGPa: real?.shockPressureGPa,
@@ -957,8 +958,6 @@ const referenceFields: Record<Rarity, readonly (readonly [number, number, number
     [1148787271, 1373750304, 7],
     [1903308359, 1191895968, 12], // minor bodies
     [2095633810, 1870989085, 3],
-    [4034454678, 2934181881, 1], // potentially habitable worlds
-    [2281282948, 1796575855, 2], // living ocean world
   ],
   R: [
     [645272856, 33610944, 15],
@@ -966,8 +965,6 @@ const referenceFields: Record<Rarity, readonly (readonly [number, number, number
     [3187758389, 1605402937, 0],
     [500094032, 2036100240, 13], // minor bodies
     [1148787341, 1373750304, 7],
-    [4038834575, 805749635, 6], // potentially habitable worlds
-    [2447505804, 2239922556, 0], // living eyeball planet
   ],
   SR: [
     [981233133, 270074368, 2],

@@ -40,7 +40,7 @@ export const scifiWorlds = [
   }),
   world({
     catalogId: 95, name: tx('纳布', 'Naboo'), designation: 'Naboo · 希德与奥托冈加',
-    workTitle: wars, mediumTag: film, subtype: 'temperate_terrestrial', targetRarity: 'SR', prominenceRank: 1e18,
+    workTitle: wars, mediumTag: film, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e18,
     physics: { radiusKm: 6060, surfaceTempK: 292 },
     biosphere: life(5, tx('水陆双文明', 'Two civilizations, land and water'), tx('纳布人在平原筑城，冈根人以气泡城居住在水下。', 'The Naboo build on the plains. Gungans inhabit bubble cities beneath the water.'), tx('湖底发光气泡群', 'Luminous underwater domes')),
     atmosphereDetail: air(1, tx('温和的雨云越过翡翠平原。', 'Mild rain clouds cross emerald plains.')),
@@ -52,7 +52,7 @@ export const scifiWorlds = [
   }),
   world({
     catalogId: 96, name: tx('恩多森林卫星', 'Forest Moon of Endor'), designation: 'Endor · 森林卫星',
-    workTitle: wars, mediumTag: film, subtype: 'temperate_terrestrial', targetRarity: 'SR', prominenceRank: 1e17,
+    workTitle: wars, mediumTag: film, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e17,
     physics: { radiusKm: 2450, surfaceTempK: 286, gravityG: 0.85 },
     biosphere: life(4, tx('伊沃克林冠村落', 'Ewok canopy villages'), tx('伊沃克人以木桥连起红杉高处的住屋。', 'Ewoks connect homes high in the redwoods with timber walkways.'), tx('古老红杉与分层村落', 'Ancient redwoods and layered villages')),
     atmosphereDetail: air(1, tx('晨雾在巨大的红杉树干间消散。', 'Morning fog disperses among the giant redwood trunks.')),
@@ -64,7 +64,7 @@ export const scifiWorlds = [
   }),
   world({
     catalogId: 97, name: tx('贝斯平', 'Bespin'), designation: 'Bespin · 云城生命带',
-    workTitle: wars, mediumTag: film, subtype: 'jovian_giant', targetRarity: 'SR', prominenceRank: 1e14,
+    workTitle: wars, mediumTag: film, subtype: 'jovian_giant', targetRarity: 'SSR', prominenceRank: 1e14,
     physics: { radiusKm: 59000, massKg: 1.5e27, surfaceTempK: 292, rotationPeriodHours: 12 },
     biosphere: life(5, tx('云城居民', 'Cloud City residents'), tx('矿工在适居高度提炼提巴纳气体，平台在深层云海上方悬浮。', 'Miners refine tibanna at habitable altitudes on a platform above the deeper cloud sea.'), tx('独立采气平台热源', 'Isolated gas-platform heat sources')),
     atmosphereDetail: air(1, tx('参考面位于氧氮比例适宜的生命带；深层气体随深度增压。', 'The reference level is the breathable Life Zone. Pressure increases in the deeper layers.')),
@@ -77,7 +77,7 @@ export const scifiWorlds = [
   }),
   world({
     catalogId: 98, name: tx('达戈巴', 'Dagobah'), designation: 'Dagobah · 原力沼泽',
-    workTitle: wars, mediumTag: film, subtype: 'ocean_world', targetRarity: 'R', prominenceRank: 1e24,
+    workTitle: wars, mediumTag: film, subtype: 'ocean_world', targetRarity: 'SSR', prominenceRank: 1e24,
     physics: { radiusKm: 4450, surfaceTempK: 299, gravityG: 0.9 },
     biosphere: life(3, tx('原力湿地', 'Force-rich wetlands'), tx('根系和苔藓覆盖浅水，捕食动物潜伏在泥潭。', 'Roots and moss carpet the shallows. Predators lie in the mire.'), tx('浓密根网与腐殖质', 'Dense roots and organic sediment')),
     atmosphereDetail: air(1.08, tx('厚雾贴着温暖的沼泽，林下能见度很低。', 'Thick fog clings to warm swamps and obscures the understory.')),
@@ -89,7 +89,7 @@ export const scifiWorlds = [
   }),
   world({
     catalogId: 99, name: tx('卡希克', 'Kashyyyk'), designation: 'Kashyyyk · 伍基母星',
-    workTitle: wars, mediumTag: film, subtype: 'temperate_terrestrial', targetRarity: 'R', prominenceRank: 1e24,
+    workTitle: wars, mediumTag: film, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e24,
     physics: { radiusKm: 6383, surfaceTempK: 297 },
     biosphere: life(5, tx('沃希尔巨树林', 'Wroshyr forests'), tx('伍基人在数百米至千米高的沃希尔树上搭建城市。', 'Wookiees build cities in wroshyr trees hundreds of metres to a kilometre tall.'), tx('多层林冠城市', 'Cities within tiered canopies')),
     atmosphereDetail: air(1, tx('湿热海风将水汽送入高耸树冠。', 'Humid sea winds drive vapor into towering crowns.')),
@@ -101,7 +101,7 @@ export const scifiWorlds = [
   }),
   world({
     catalogId: 100, name: tx('曼达洛', 'Mandalore'), designation: 'Mandalore · 桑达里穹城',
-    workTitle: wars, mediumTag: series, subtype: 'desert_planet', targetRarity: 'SR', prominenceRank: 1e17,
+    workTitle: wars, mediumTag: series, subtype: 'desert_planet', targetRarity: 'SSR', prominenceRank: 1e17,
     physics: { radiusKm: 4600, surfaceTempK: 299, gravityG: 0.96 },
     biosphere: life(5, tx('穹顶聚居地', 'Domed settlements'), tx('装甲之民把城市建在战争烧成玻璃的荒原上。', 'An armored people build sheltered cities on plains fused by war.'), tx('玻璃荒原上的几何穹顶', 'Geometric domes on glass wastes')),
     atmosphereDetail: air(0.94, tx('带电沙尘在苍白的荒原上滚动。', 'Charged grit blows across pale wastes.')),
@@ -113,7 +113,7 @@ export const scifiWorlds = [
   }),
   world({
     catalogId: 101, name: tx('斯卡里夫', 'Scarif'), designation: 'Scarif · 帝国档案堡垒',
-    workTitle: tx('《星球大战：侠盗一号》', 'Rogue One'), mediumTag: film, subtype: 'ocean_world', targetRarity: 'R', prominenceRank: 1e24,
+    workTitle: tx('《星球大战：侠盗一号》', 'Rogue One'), mediumTag: film, subtype: 'ocean_world', targetRarity: 'SSR', prominenceRank: 1e24,
     physics: { radiusKm: 4500, surfaceTempK: 301 },
     biosphere: life(5, tx('热带环礁基地', 'Tropical atoll garrison'), tx('棕榈与浅礁环绕埋有帝国数据的堡垒。', 'Palms and shallow reefs surround an Imperial information vault.'), tx('档案塔与环礁栈桥', 'Archive tower and atoll causeways')),
     atmosphereDetail: air(1, tx('温暖海风在白色沙洲上积成云团。', 'Warm trade winds build clouds over white sandbars.')),
@@ -125,7 +125,7 @@ export const scifiWorlds = [
   }),
   world({
     catalogId: 102, name: tx('奥德朗', 'Alderaan'), designation: 'Alderaan · 雅文战役前',
-    workTitle: wars, mediumTag: film, subtype: 'temperate_terrestrial', targetRarity: 'SR', prominenceRank: 1e18,
+    workTitle: wars, mediumTag: film, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e18,
     physics: { radiusKm: 6250, surfaceTempK: 285 },
     biosphere: life(5, tx('高山城邦', 'Alpine civilization'), tx('城镇依山临水而建，居民保护草场和原生景观。', 'Lakeside settlements fit the mountains, preserving grasslands and native landscapes.'), tx('山谷城镇与保留草甸', 'Valley towns and conserved meadows')),
     atmosphereDetail: air(1, tx('清冷山风将薄云推过雪峰。', 'Cool alpine winds move thin clouds across snowy peaks.')),
@@ -162,7 +162,7 @@ export const scifiWorlds = [
   }),
   world({
     catalogId: 105, name: tx('马库拉格', 'Macragge'), designation: 'Ultramar · 五百世界之都',
-    workTitle: warhammer, mediumTag: tabletop, subtype: 'temperate_terrestrial', targetRarity: 'SR', prominenceRank: 1e18,
+    workTitle: warhammer, mediumTag: tabletop, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e18,
     physics: { radiusKm: 6430, surfaceTempK: 278 },
     biosphere: life(5, tx('极限战士家园', 'Ultramarines homeworld'), tx('极地要塞和高山区保护着秩序井然的城邦。', 'Polar fortresses and high mountains guard orderly city-states.'), tx('雪岭堡垒与沿岸城市', 'Snowbound fortresses and coastal cities')),
     atmosphereDetail: air(1, tx('冷风顺着山系向蓝海下沉。', 'Cold air drains down the ranges toward blue seas.')),
@@ -174,7 +174,7 @@ export const scifiWorlds = [
   }),
   world({
     catalogId: 106, name: tx('芬里斯', 'Fenris'), designation: 'Fenris · 太空野狼母星',
-    workTitle: warhammer, mediumTag: tabletop, subtype: 'ice_moon', targetRarity: 'SR', prominenceRank: 1e17,
+    workTitle: warhammer, mediumTag: tabletop, subtype: 'ice_moon', targetRarity: 'SSR', prominenceRank: 1e17,
     physics: { radiusKm: 5920, surfaceTempK: 246, gravityG: 0.97 },
     biosphere: life(4, tx('冰海部落', 'Ice-sea clans'), tx('部落随冰海和火山岛迁徙，芬里斯巨狼活动在陆地上。', 'Clans follow the changing ice and volcanic islands. Fenrisian wolves range ashore.'), tx('季节营地与掠食兽足迹', 'Seasonal camps and predator tracks')),
     atmosphereDetail: air(1, tx('冰风和火山蒸汽随极端季节交替。', 'Ice winds alternate with volcanic steam through extreme seasons.')),
@@ -186,7 +186,7 @@ export const scifiWorlds = [
   }),
   world({
     catalogId: 107, name: tx('卡塔昌', 'Catachan'), designation: 'Catachan · 丛林死亡世界',
-    workTitle: warhammer, mediumTag: tabletop, subtype: 'temperate_terrestrial', targetRarity: 'R', prominenceRank: 1e24,
+    workTitle: warhammer, mediumTag: tabletop, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e24,
     physics: { radiusKm: 6280, surfaceTempK: 305 },
     biosphere: life(5, tx('食肉丛林', 'Carnivorous jungle'), tx('毒藤和掠食兽迅速侵占林间空地，守军必须不断清理营地。', 'Venomous vines and predators reclaim clearings faster than the garrisons can abandon them.'), tx('高密度掠食种群', 'Dense predator populations')),
     atmosphereDetail: air(1.15, tx('湿热的绿雾携带孢子和挥发性毒素。', 'Humid green mist carries spores and volatile toxins.')),
@@ -199,7 +199,7 @@ export const scifiWorlds = [
   }),
   world({
     catalogId: 108, name: tx('克里格', 'Krieg'), designation: 'Krieg · 死亡兵团征募世界',
-    workTitle: warhammer, mediumTag: tabletop, subtype: 'barren_rock', targetRarity: 'R', prominenceRank: 1e24,
+    workTitle: warhammer, mediumTag: tabletop, subtype: 'barren_rock', targetRarity: 'SSR', prominenceRank: 1e24,
     physics: { radiusKm: 6110, surfaceTempK: 258 },
     biosphere: life(5, tx('地下兵工城', 'Subterranean manufactoria'), tx('居民在地下生产物资，死亡兵团在旧战壕间训练。', 'Subterranean populations supply the Death Korps, who train among old trenches.'), tx('掩体通风口与壕沟网', 'Bunker vents and trench networks')),
     atmosphereDetail: air(0.95, tx('放射性灰尘使地表空气必须过滤。', 'Radioactive ash makes filtration essential at the surface.'), { 'N₂': 77, 'O₂': 18, 'CO₂': 5 }),
@@ -251,7 +251,7 @@ export const scifiWorlds = [
   }),
   world({
     catalogId: 112, name: tx('杰迪主星', 'Giedi Prime'), designation: 'Giedi Prime · 哈克南工业世界',
-    workTitle: tx('《沙丘》', 'Dune'), mediumTag: film, subtype: 'barren_rock', targetRarity: 'SR', prominenceRank: 1e17,
+    workTitle: tx('《沙丘》', 'Dune'), mediumTag: film, subtype: 'barren_rock', targetRarity: 'SSR', prominenceRank: 1e17,
     physics: { radiusKm: 6040, surfaceTempK: 298 },
     biosphere: life(5, tx('哈克南工业巢城', 'Harkonnen industrial cities'), tx('工业区和竞技场支配城市，地表生态受到重污染。', 'Industry and arenas dominate the cities above heavily polluted ground.'), tx('烟塔、黑色看台与炉热', 'Chimneys, black terraces and furnace heat')),
     atmosphereDetail: air(1.12, tx('工业灰霾在黑日照明下只留下明暗层次。', 'Industrial haze resolves into stark values beneath the black sun.')),
@@ -299,7 +299,7 @@ export const scifiWorlds = [
   }),
   world({
     catalogId: 116, name: tx('克罗诺斯', "Qo'noS"), designation: 'Qo’noS · 克林贡第一城',
-    workTitle: trek, mediumTag: series, subtype: 'temperate_terrestrial', targetRarity: 'SR', prominenceRank: 1e18,
+    workTitle: trek, mediumTag: series, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e18,
     physics: { radiusKm: 6500, surfaceTempK: 289, gravityG: 1.2 },
     biosphere: life(5, tx('克林贡帝国', 'Klingon Empire'), tx('贵族家族的领地分布在火山高地和风暴海岸。', 'Great Houses hold territory in volcanic highlands and on storm coasts.'), tx('第一城灯火与热泉', 'First City lights and geothermal springs')),
     atmosphereDetail: air(1.12, tx('浓云在高地迎风面聚集。', 'Heavy clouds gather against the windward highlands.')),
@@ -311,7 +311,7 @@ export const scifiWorlds = [
   }),
   world({
     catalogId: 117, name: tx('马格拉西亚', 'Magrathea'), designation: 'Horsehead Nebula · 行星制造厂',
-    workTitle: tx('《银河系漫游指南》', "The Hitchhiker's Guide to the Galaxy"), mediumTag: novel, subtype: 'barren_rock', targetRarity: 'SR', prominenceRank: 1e17,
+    workTitle: tx('《银河系漫游指南》', "The Hitchhiker's Guide to the Galaxy"), mediumTag: novel, subtype: 'barren_rock', targetRarity: 'SSR', prominenceRank: 1e17,
     physics: { radiusKm: 5900, surfaceTempK: 252 },
     biosphere: life(5, tx('沉眠的行星设计师', 'Sleeping planet designers'), tx('设计师在地下工场制造定制行星，经济衰退时集体休眠。', 'Designers build bespoke worlds in underground works and sleep through economic downturns.'), tx('休眠舱与尺度异常的工场', 'Stasis bays and improbably large workshops')),
     atmosphereDetail: air(0.85, tx('冷而稀薄的空气掠过银灰地表。', 'Cold thin air sweeps a silver-gray surface.')),
@@ -323,7 +323,7 @@ export const scifiWorlds = [
   }),
   world({
     catalogId: 118, name: tx('波吕斐摩斯', 'Polyphemus'), designation: 'Alpha Centauri A · 潘多拉母行星',
-    workTitle: tx('《阿凡达》', 'Avatar'), mediumTag: film, subtype: 'jovian_giant', targetRarity: 'R', prominenceRank: 1e16,
+    workTitle: tx('《阿凡达》', 'Avatar'), mediumTag: film, subtype: 'jovian_giant', targetRarity: 'SSR', prominenceRank: 1e16,
     physics: { radiusKm: 58000, massKg: 1.4e27, surfaceTempK: 161, rotationPeriodHours: 13 },
     biosphere: life(0, tx('巨行星气层', 'Gas-giant atmosphere'), tx('卫星潘多拉拥有生命；此卡采样的是巨行星云顶。', 'Pandora supports life. This observation samples the giant’s cloud tops.'), tx('大型旋涡与带状云系', 'Giant vortex and banded clouds')),
     atmosphereDetail: gasDeck(tx('氢氦云层呈钴蓝和紫色条带。', 'Hydrogen-helium clouds form cobalt and violet belts.')),
@@ -335,7 +335,7 @@ export const scifiWorlds = [
   }),
   world({
     catalogId: 119, name: tx('斯卡罗', 'Skaro'), designation: 'Skaro · 达雷克母星',
-    workTitle: tx('《神秘博士》', 'Doctor Who'), mediumTag: series, subtype: 'barren_rock', targetRarity: 'R', prominenceRank: 1e24,
+    workTitle: tx('《神秘博士》', 'Doctor Who'), mediumTag: series, subtype: 'barren_rock', targetRarity: 'SSR', prominenceRank: 1e24,
     physics: { radiusKm: 5980, surfaceTempK: 259 },
     biosphere: life(5, tx('达雷克机械城', 'Dalek machine cities'), tx('卡雷德人的战争遗迹埋在灰土里，达雷克依靠装甲生存。', 'Kaled war ruins lie beneath the ash. Daleks survive in armored casings.'), tx('金属城与受辐射的荒地', 'Metal cities and irradiated wastes')),
     atmosphereDetail: air(0.89, tx('悬浮落尘笼罩灰色平原。', 'Suspended fallout hangs above ashen plains.'), { 'N₂': 77, 'O₂': 19, 'CO₂': 4 }),
@@ -347,7 +347,7 @@ export const scifiWorlds = [
   }),
   world({
     catalogId: 120, name: tx('LV-223', 'LV-223'), designation: 'LV-223 · 工程师遗址卫星',
-    workTitle: tx('《普罗米修斯》', 'Prometheus'), mediumTag: film, subtype: 'barren_rock', targetRarity: 'R', prominenceRank: 1e24,
+    workTitle: tx('《普罗米修斯》', 'Prometheus'), mediumTag: film, subtype: 'barren_rock', targetRarity: 'SSR', prominenceRank: 1e24,
     physics: { radiusKm: 4870, surfaceTempK: 253, gravityG: 0.87 },
     biosphere: life(0, tx('工程师遗留设施', 'Engineer installations'), tx('石庙内保存着工程师遗迹、密封容器与独立环境系统。', 'Engineer ruins, sealed vessels and autonomous environmental systems survive inside the temples.'), tx('局部空气成分异常', 'Localized air-composition anomalies'), { civStatus: 'extinct_relic' }),
     atmosphereDetail: air(1.03, tx('二氧化碳浓度过高，携带尖锐砂砾的风暴席卷山地。', 'Excess carbon dioxide makes the air unbreathable. Storms drive sharp grit across the mountains.'), { 'N₂': 71, 'O₂': 21, 'CO₂': 7, Ar: 1 }),

@@ -29,8 +29,6 @@ export const App: React.FC = () => {
   const {
     language: lang,
     muted,
-    gmMode,
-    toggleGmMode,
     activeTab,
     selectedCard,
     selectedCardSource,
@@ -75,18 +73,6 @@ export const App: React.FC = () => {
 
       {/* Top-Right Compact Utility Bar (Language Switch + Audio Mute) */}
       <div className="fixed top-3 right-3 z-40 flex items-center gap-1.5">
-        <button
-          type="button"
-          aria-pressed={gmMode}
-          aria-label={lang === 'zh' ? 'GM 模式' : 'GM Mode'}
-          onClick={toggleGmMode}
-          className={`px-3 py-1.5 rounded-full border text-xs font-bold cursor-pointer transition-colors ${
-            gmMode ? 'bg-violet-950 border-amber-300/70 text-amber-200 shadow-[0_0_14px_#a78bfa80]'
-              : 'bg-slate-950/90 border-white/15 text-slate-400 hover:text-violet-200'
-          }`}
-        >
-          {gmMode ? (lang === 'zh' ? 'GM 模式' : 'GM Mode') : 'GM'}
-        </button>
         <button
           type="button"
           onClick={() => {

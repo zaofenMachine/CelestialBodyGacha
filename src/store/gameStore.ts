@@ -62,7 +62,6 @@ interface PersistedSave {
   version: 1;
   language: Language;
   muted: boolean;
-  gmMode: boolean;
   packEnergy: number;
   lastEnergyRefillAt: number;
   openedChests: number;
@@ -103,7 +102,6 @@ function createInitialPersisted(): PersistedSave {
     version: 1,
     language: 'zh',
     muted: false,
-    gmMode: false,
     packEnergy: MAX_PACK_ENERGY,
     lastEnergyRefillAt: Date.now(),
     openedChests: 0,
@@ -160,25 +158,32 @@ function hasExoticOcean(body: CelestialBody) {
   return body.oceanDetail.hasOcean && !!solvent && solvent !== 'H₂O';
 }
 
-function restoreSave(parsed: Partial<PersistedSave>): PersistedSave {
+function needsRarityFloorMigration(c: CompactCardRecord): boolean {
+  const idx = RARITY_ORDER.indexOf(c.rarity);
+  if (c.isFictional && idx < 3) return true;
+  if (c.lifeComplexity && c.lifeComplexity !== 'none' && idx < 2) return true;
+  return false;
+}
+
+function restoreSave(parsed: Partial<PersistedSave> & { gmMode?: unknown }): PersistedSave {
   const base = createInitialPersisted();
-  const legacyRecords: PersistedSave['records'] & { farthestDistance?: unknown } = parsed.records ?? {};
+  const { gmMode: _removedGm, ...safeParsed } = parsed;
+  const legacyRecords: PersistedSave['records'] & { farthestDistance?: unknown } = safeParsed.records ?? {};
   const { farthestDistance: _oldRecord, ...records } = legacyRecords;
-  const { hexagon: _oldTier, ...trophyCompletedTiers } = parsed.trophyCompletedTiers ?? {};
-  const legacyStats: Partial<PersistedSave['stats']> & { hexagonUids?: unknown } = parsed.stats ?? {};
+  const { hexagon: _oldTier, ...trophyCompletedTiers } = safeParsed.trophyCompletedTiers ?? {};
+  const legacyStats: Partial<PersistedSave['stats']> & { hexagonUids?: unknown } = safeParsed.stats ?? {};
   const { hexagonUids: _oldUids, ...stats } = legacyStats;
-  const cards = Array.isArray(parsed.cards) ? parsed.cards : [];
-  const grants = Array.isArray(parsed.tray) ? parsed.tray : [base.tray[0]];
+  const cards = Array.isArray(safeParsed.cards) ? safeParsed.cards : [];
+  const grants = Array.isArray(safeParsed.tray) ? safeParsed.tray : [base.tray[0]];
   const restored = {
-    ...base, ...parsed, records, trophyCompletedTiers, cards,
-    gmMode: parsed.gmMode === true,
-    packEnergy: Number.isFinite(parsed.packEnergy) ? Math.min(MAX_PACK_ENERGY, Math.max(0, Math.floor(parsed.packEnergy!))) : base.packEnergy,
-    lastEnergyRefillAt: Number.isFinite(parsed.lastEnergyRefillAt) ? parsed.lastEnergyRefillAt! : base.lastEnergyRefillAt,
-    pity: { ...base.pity, ...parsed.pity },
+    ...base, ...safeParsed, records, trophyCompletedTiers, cards,
+    packEnergy: Number.isFinite(safeParsed.packEnergy) ? Math.min(MAX_PACK_ENERGY, Math.max(0, Math.floor(safeParsed.packEnergy!))) : base.packEnergy,
+    lastEnergyRefillAt: Number.isFinite(safeParsed.lastEnergyRefillAt) ? safeParsed.lastEnergyRefillAt! : base.lastEnergyRefillAt,
+    pity: { ...base.pity, ...safeParsed.pity },
     stats: { ...base.stats, ...stats },
-    tray: mergeTray(parsed.fictionalStarterGranted === true ? grants : [...grants, fictionalWelcomePack()]),
+    tray: mergeTray(safeParsed.fictionalStarterGranted === true ? grants : [...grants, fictionalWelcomePack()]),
     fictionalStarterGranted: true,
-    xpPips: Array.isArray(parsed.xpPips) ? parsed.xpPips : [],
+    xpPips: Array.isArray(safeParsed.xpPips) ? safeParsed.xpPips : [],
   };
   // Older compact cards have enough identity data to recover historical oceans once.
   if (!Array.isArray(stats.exoticOceanUids)) {
@@ -192,7 +197,24 @@ function restoreSave(parsed: Partial<PersistedSave>): PersistedSave {
       return { ...card, ...bodyToCompact(body, card.source, card.customName), obtainedAt: card.obtainedAt };
     });
     restored.stats.exoticOceanUids = [...exotic];
+  } else if (cards.some(needsRarityFloorMigration)) {
+    restored.cards = cards.map(card => {
+      if (!needsRarityFloorMigration(card)) return card;
+      const body = generateBodyFromIdentity(card);
+      return { ...card, rarity: body.rarity, score: body.score };
+    });
   }
+  const upgradedRecords = { ...restored.records };
+  for (const key of Object.keys(upgradedRecords) as RecordKey[]) {
+    const rec = upgradedRecords[key];
+    if (!rec || typeof rec.seedLo !== 'number') continue;
+    const idx = RARITY_ORDER.indexOf(rec.rarity);
+    if ((rec.isFictional && idx < 3) || idx < 2) {
+      const body = generateBodyFromIdentity(rec);
+      if (body.rarity !== rec.rarity) upgradedRecords[key] = { ...rec, rarity: body.rarity };
+    }
+  }
+  restored.records = upgradedRecords;
   return { ...restored, ...refilledStock(restored, Date.now()) };
 }
 
@@ -200,10 +222,12 @@ function loadPersisted(): PersistedSave {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return createInitialPersisted();
-    const parsed = JSON.parse(raw) as Partial<PersistedSave>;
+    const parsed = JSON.parse(raw) as Partial<PersistedSave> & { gmMode?: unknown };
     if (!parsed || parsed.version !== 1) return createInitialPersisted();
     const restored = restoreSave(parsed);
+    const hadLegacyRarity = Array.isArray(parsed.cards) && parsed.cards.some(needsRarityFloorMigration);
     if (!parsed.stats?.exoticOceanUids || parsed.fictionalStarterGranted !== true ||
+        'gmMode' in parsed || hadLegacyRarity ||
         parsed.tray?.length !== restored.tray.length ||
         parsed.tray?.some(item => item.instanceId !== 'tray:' + item.packId || !item.quantity)) savePersisted(restored);
     return restored;
@@ -429,11 +453,7 @@ export interface GameStoreState extends Omit<PersistedSave, 'version'> {
   // Actions
   setLanguage: (lang: Language) => void;
   toggleMute: () => void;
-  toggleGmMode: () => void;
   syncPackEnergy: (nowMs: number) => void;
-  gmAddChests: () => void;
-  gmRefillEnergy: () => void;
-  gmResetMarketClaims: () => void;
   setActiveTab: (tab: ActiveTab) => void;
   selectPack: (packId: PackId, trayInstanceId?: string | null) => void;
   openCardDetail: (body: CelestialBody, source?: CompactCardRecord['source']) => void;
@@ -469,7 +489,6 @@ function extractPersisted(s: GameStoreState): PersistedSave {
     version: 1,
     language: s.language,
     muted: s.muted,
-    gmMode: s.gmMode,
     packEnergy: s.packEnergy,
     lastEnergyRefillAt: s.lastEnergyRefillAt,
     openedChests: s.openedChests,
@@ -702,12 +721,6 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     savePersisted(extractPersisted(get()));
   },
 
-  toggleGmMode: () => {
-    const state = get();
-    set({ gmMode: !state.gmMode, selectedPackId: state.activeTrayInstanceId ? state.selectedPackId : 'deep_basic' });
-    savePersisted(extractPersisted(get()));
-  },
-
   syncPackEnergy: (now) => {
     if (!Number.isFinite(now)) return;
     const state = get();
@@ -717,32 +730,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     savePersisted(extractPersisted(get()));
   },
 
-  gmAddChests: () => {
-    if (!get().gmMode) return;
-    set(s => ({ pendingChests: s.pendingChests + 3 }));
-    savePersisted(extractPersisted(get()));
-  },
-
-  gmRefillEnergy: () => {
-    if (!get().gmMode) return;
-    set({ packEnergy: MAX_PACK_ENERGY, lastEnergyRefillAt: Date.now() });
-    savePersisted(extractPersisted(get()));
-  },
-
-  gmResetMarketClaims: () => {
-    if (!get().gmMode) return;
-    const { slotKey } = getCurrentMarketSlot();
-    set(s => ({ claimedMarketClaims: { ...s.claimedMarketClaims, [slotKey]: [] } }));
-    savePersisted(extractPersisted(get()));
-  },
-
   setActiveTab: (activeTab) => set({ activeTab }),
 
   selectPack: (packId, trayInstanceId = null) => {
     const state = get();
     if (trayInstanceId) {
       if (!state.tray.some(item => item.instanceId === trayInstanceId && item.packId === packId)) return;
-    } else if (packId !== 'deep_basic' && (!state.gmMode || PACK_CATALOG[packId].isMarketOnly)) return;
+    } else if (packId !== 'deep_basic') return;
     set({ selectedPackId: packId, activeTrayInstanceId: trayInstanceId });
   },
 
@@ -784,11 +778,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (trayInstanceId !== null) {
       if (!trayItem || trayItem.packId !== packId || count !== trayItem.cardCount) return [];
     } else {
-      if (!pack || pack.isMarketOnly || (count !== 1 && count !== 10)) return [];
-      if (!state.gmMode && (packId !== 'deep_basic' || stock.packEnergy < count)) return [];
+      if (!pack || packId !== 'deep_basic' || (count !== 1 && count !== 10) || stock.packEnergy < count) return [];
     }
     const { bodies, nextPity } = rollPack(packId, count, state.level, state.pity, undefined, 'granted');
-    if (!trayItem && !state.gmMode) {
+    if (!trayItem) {
       if (stock.packEnergy === MAX_PACK_ENERGY) stock.lastEnergyRefillAt = now;
       stock.packEnergy -= count;
     }
@@ -879,35 +872,65 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   openPendingChest: () => {
     const state = get();
-    if (state.pendingChests <= 0) return [];
-    const number = state.openedChests + 1;
+    const count = Math.floor(state.pendingChests);
+    if (count <= 0) return [];
     const sectors: PackId[] = ['market_exoplanet', 'market_orion', 'deep_rare', 'market_local_group',
       'market_remnant', 'market_comet_swarm', 'market_ancient_giants'];
-    const primary = sectors[(number - 1) % sectors.length];
-    let bonus = sectors[(number + 2) % sectors.length];
-    let bonusCount = 3;
-    if (number % 5 === 0) {
-      bonus = 'fictional_multiverse';
-      bonusCount = 1;
-    } else if (number % 4 === 3 || number % 20 === 16) {
-      // Chest 15 belongs to fiction. Deliver its real bonus on 16 in each 20-chest cycle.
-      bonus = 'solar_nostalgia';
-      bonusCount = 1;
-    } else if (number % 2 === 0) {
-      bonus = 'goldilocks_habitable';
-      bonusCount = 2;
-    } else if (state.level >= 8) {
-      bonus = number % 8 === 1 ? 'legendary_gravwave' : 'compact_abyss';
-      bonusCount = bonus === 'legendary_gravwave' ? 1 : 2;
+    const items: TrayPackItem[] = [];
+    for (let offset = 1; offset <= count; offset++) {
+      const number = state.openedChests + offset;
+      const primary = sectors[(number - 1) % sectors.length];
+      let bonus = sectors[(number + 2) % sectors.length];
+      let bonusCount = 3;
+      if (number % 5 === 0) {
+        bonus = 'fictional_multiverse';
+        bonusCount = 1;
+      } else if (number % 4 === 3 || number % 20 === 16) {
+        // Chest 15 belongs to fiction. Deliver its real bonus on 16 in each 20-chest cycle.
+        bonus = 'solar_nostalgia';
+        bonusCount = 1;
+      } else if (number % 2 === 0) {
+        bonus = 'goldilocks_habitable';
+        bonusCount = 2;
+      } else if (state.level >= 8) {
+        bonus = number % 8 === 1 ? 'legendary_gravwave' : 'compact_abyss';
+        bonusCount = bonus === 'legendary_gravwave' ? 1 : 2;
+      }
+      items.push(trayPack(primary, 3 + number % 2, 'chest'), trayPack(bonus, bonusCount, 'chest'));
     }
-    const items = [trayPack(primary, 3 + number % 2, 'chest'), trayPack(bonus, bonusCount, 'chest')];
-    const names = (lang: Language) => items.map(item => PACK_CATALOG[item.packId].name[lang] + ' ×' + item.cardCount).join(' + ');
+    const totalOpened = state.openedChests + count;
+    const toastText = (() => {
+      if (count === 1) {
+        const names = (lang: Language) => items.map(item => PACK_CATALOG[item.packId].name[lang] + ' ×' + item.cardCount).join(' + ');
+        return { zh: '补给入槽 · ' + names('zh'), en: 'Added to tray · ' + names('en') };
+      }
+      const highlights: Array<{ zh: string; en: string }> = [];
+      for (const id of ['fictional_multiverse', 'solar_nostalgia', 'goldilocks_habitable'] as const) {
+        const n = items.filter(item => item.packId === id).length;
+        if (n > 0) {
+          highlights.push({
+            zh: `${PACK_CATALOG[id].name.zh} ×${n}`,
+            en: `${PACK_CATALOG[id].name.en} ×${n}`,
+          });
+        }
+      }
+      const suffixZh = highlights.length ? `（含 ${highlights.slice(0, 2).map(h => h.zh).join('、')}）` : '';
+      const suffixEn = highlights.length ? ` (incl. ${highlights.slice(0, 2).map(h => h.en).join(', ')})` : '';
+      return {
+        zh: `已一键领取 ${count} 个补给箱 · 共 ${items.length} 包入槽${suffixZh}`,
+        en: `Claimed all ${count} chests · ${items.length} packs added${suffixEn}`,
+      };
+    })();
     set({
-      openedChests: number, pendingChests: state.pendingChests - 1,
-      tray: mergeTray([...state.tray, ...items]), recentTrayLandingId: items[1].instanceId,
+      openedChests: totalOpened,
+      pendingChests: 0,
+      tray: mergeTray([...state.tray, ...items]),
+      recentTrayLandingId: items[items.length - 1].instanceId,
       toasts: [...state.toasts.slice(-2), {
-        id: 'supply-chest-' + number, kind: 'chest', rarity: 'SSR',
-        text: { zh: '补给入槽 · ' + names('zh'), en: 'Added to tray · ' + names('en') },
+        id: 'supply-chest-' + totalOpened,
+        kind: 'chest',
+        rarity: count >= 3 ? 'UR' : 'SSR',
+        text: toastText,
       }],
     });
     savePersisted(extractPersisted(get()));

@@ -100,10 +100,10 @@ export const PACK_CATALOG: Record<PackId, PackDefinition> = {
     'ocean_world',
     green,
     ['黄金宜居与奇异生命包', 'Exotic Biosphere Survey'],
-    ['多元溶剂与生命谱系', 'Exotic solvents & life'],
+    ['多元生命 · SR 起步', 'Exotic life · SR+'],
     [
-      '每张卡必有活跃生物圈。探索水、甲烷、氨、CO₂、液氮与超临界海洋，以及云层生态，从 L1 微生物到 L6 超越级文明。',
-      'Every card hosts an active biosphere. Discover water, methane, ammonia, CO₂, nitrogen and supercritical seas or cloud ecosystems, from L1 microbes to L6 civilizations.',
+      '每张卡必有活跃生物圈且 SR 级起步。探索水、甲烷、氨、CO₂、液氮与超临界海洋及云层生态，从 L1 微生物到 L6 超越级文明。',
+      'Every card hosts an active biosphere, SR and above. Discover water, methane, ammonia, CO₂, nitrogen and supercritical seas or cloud ecosystems, from L1 microbes to L6 civilizations.',
     ],
     {
       allowedSubtypes: [
@@ -112,6 +112,8 @@ export const PACK_CATALOG: Record<PackId, PackDefinition> = {
         'sub_neptune',
         'jovian_giant',
       ],
+      minRarity: 'SR',
+      guaranteedMinRarity: 'SR',
       civilizationBoost: 12,
       guaranteeLife: true,
       realChanceBoost: 1.25,
@@ -120,12 +122,12 @@ export const PACK_CATALOG: Record<PackId, PackDefinition> = {
   fictional_multiverse: pack(
     'fictional_multiverse', 12, 'temperate_terrestrial', ['#2d1444', '#862b7e', '#f5b0ff'],
     ['幻想星界典藏包', 'Fictional Multiverse'],
-    ['跨次元星图', 'Sci-Fi & Mythic Worlds'],
+    ['跨次元星图 · SSR 起步', 'Sci-Fi & Mythic · SSR+'],
     [
-      '每张必出虚构科幻作品中的经典星球或天体（如沙丘、三体、卡冈图雅、潘多拉、4546B等），R 级起步。',
-      'Every card reveals an iconic world from sci-fi and fiction (Arrakis, Trisolaris, Gargantua, Pandora, 4546B & more), R and above.',
+      '每张必出虚构作品中的经典星球或天体（收录 120 个知名星界，如塔卫二、沙丘、三体、初代死星、04 号光环等），SSR 级起步。',
+      'Every card reveals an iconic world from sci-fi, games, and anime (120 worlds including Talos-II, Arrakis, Trisolaris, Death Star I, Halo & more), SSR and above.',
     ],
-    { minRarity: 'R', guaranteedMinRarity: 'R', fictionalOnly: true },
+    { minRarity: 'SSR', guaranteedMinRarity: 'SSR', fictionalOnly: true },
   ),
   compact_abyss: pack(
     'compact_abyss',

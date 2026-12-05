@@ -210,7 +210,8 @@ describe('fictional multiverse catalog', () => {
       'The Wandering Earth', 'Holy Terra', 'Tatooine', 'Kamino', 'Mustafar', "Giant's Deep", 'Gallifrey', "Mann's Planet",
       'LV-426 (Acheron)', 'Hoth', 'Caladan', 'Reach',
     ]);
-    expect(RARITY_ORDER.map(r => starters.filter(e => e.targetRarity === r).length)).toEqual([0, 4, 6, 6, 4]);
+    expect(RARITY_ORDER.map(r => starters.filter(e => e.targetRarity === r).length)).toEqual([0, 0, 0, 16, 4]);
+    expect(FICTIONAL_CATALOG.every(e => e.targetRarity === 'SSR' || e.targetRarity === 'UR')).toBe(true);
     for (const e of FICTIONAL_CATALOG) {
       expect(FICTIONAL_CATALOG_MAP.get(e.catalogId)).toBe(e);
       expect(e.category).toBe(SUBTYPE_MAP[e.subtype].category);
@@ -229,16 +230,21 @@ describe('fictional multiverse catalog', () => {
     }
   });
 
-  it('retains the published share codes and complete card bytes of the original 320 observations', () => {
-    const fingerprints = FICTIONAL_CATALOG.slice(0, 20).map(({ catalogId }) =>
+  it('retains the published share codes of all 320 original observations and byte-exact cards for the original SSR/UR worlds', () => {
+    const shareFingerprints = FICTIONAL_CATALOG.slice(0, 20).map(({ catalogId }) =>
+      Array.from({ length: 16 }, (_, epoch) => encodeShareCode(fictional(catalogId, epoch))));
+    for (let id = 1; id <= 20; id++) {
+      expect(shareFingerprints[id - 1]).toEqual(Array.from({ length: 16 }, (_, epoch) =>
+        encodeShareCode({ isReal: false, isFictional: true, fictionalCatalogId: id, seedHi: 0, seedLo: id, timeSliceIndex: epoch })));
+    }
+    const cardFingerprints = FICTIONAL_CATALOG.slice(0, 10).map(({ catalogId }) =>
       digestText(Array.from({ length: 16 }, (_, epoch) => {
         const card = fictional(catalogId, epoch);
         return encodeShareCode(card) + JSON.stringify(card);
       }).join('')));
-    expect(fingerprints).toEqual([
+    expect(cardFingerprints).toEqual([
       '3f564663', 'ece3bbf0', '10149ffb', 'c53f54db', 'e1c4e0e5', '10c2e173', '32296127', '864d9477',
-      '174142a0', 'cad8d516', '6af186c7', '75c12274', 'def39b8', '527086e0', 'fa9d4243', '60e436f3',
-      '92a92e8d', 'cfd171aa', 'ab8f3fe6', '117739d6',
+      '174142a0', 'cad8d516',
     ]);
   });
 
@@ -291,9 +297,17 @@ describe('fictional multiverse catalog', () => {
       if (entry.orbitalDetail) expect(b.orbitalDetail).toMatchObject(entry.orbitalDetail);
       if (entry.companions) expect(b.companions).toEqual(entry.companions);
       const keys = DIMENSION_KEYS.filter(k => k !== 'longevity' || !entry.omitLongevityInScore);
-      const rank = Math.exp(keys.reduce((sum, key) => sum + Math.log(b.dimensions[key].rank), 0) / keys.length);
-      expect(b.combinedRank / rank).toBeCloseTo(1, 9);
-      expect(scoreToRarity(rankToScore(rank))).toBe(entry.targetRarity);
+      const rawRank = Math.exp(keys.reduce((sum, key) => sum + Math.log(b.dimensions[key].rank), 0) / keys.length);
+      const rawScore = rankToScore(rawRank);
+      if (rawScore >= 140) {
+        expect(b.combinedRank / rawRank).toBeCloseTo(1, 9);
+        expect(scoreToRarity(rawScore)).toBe(entry.targetRarity);
+      } else {
+        expect(b.rarity).toBe('SSR');
+        expect(b.score).toBeGreaterThanOrEqual(140);
+        expect(b.score).toBeLessThan(160);
+      }
+      expect(scoreToRarity(b.score)).toBe(entry.targetRarity);
       expect(b.score).toBe(rankToScore(b.combinedRank));
       expect(finiteTree(b)).toBe(true);
       expect(rebuild(b)).toStrictEqual(b);
@@ -704,7 +718,8 @@ describe('pack probabilities and guarantees', () => {
     const seen = new Set<number>();
     for (const rarity of supported(pack)) {
       const expected = catalog.filter(entry => entry.targetRarity === rarity);
-      for (let seed = 0; seed < 256; seed++) {
+      const draws = isFiction && rarity === 'SSR' ? 1200 : 256;
+      for (let seed = 0; seed < draws; seed++) {
         const b = generateBodyForTargetRarity(rarity, { ...pack, realChanceBoost: 0 }, seed);
         const catalogId = (isFiction ? b.fictionalCatalogId : b.realCatalogId)!;
         expect(b).toMatchObject({ isReal: !isFiction, seedHi: 0, seedLo: catalogId, timeSliceIndex: 0, rarity });
@@ -716,8 +731,10 @@ describe('pack probabilities and guarantees', () => {
     }
     expect([...seen].sort((a, b) => a - b)).toEqual(catalog.map(e => e.catalogId));
     if (isFiction) {
-      expect(generateBodyForTargetRarity('N', pack, 42)).toMatchObject({ rarity: 'R', isFictional: true });
-      expect(getLevelProbabilities(1, id).N).toBe(0);
+      expect(supported(pack)).toEqual(['SSR', 'UR']);
+      expect(generateBodyForTargetRarity('N', pack, 42)).toMatchObject({ rarity: 'SSR', isFictional: true });
+      expect(generateBodyForTargetRarity('SR', pack, 42)).toMatchObject({ rarity: 'SSR', isFictional: true });
+      expect(getLevelProbabilities(1, id)).toMatchObject({ N: 0, R: 0, SR: 0 });
     }
   });
   it('boosts discoveries in chemically eligible Goldilocks observations while preserving their identity', () => {
@@ -799,11 +816,15 @@ describe('five-minute sector market', () => {
 });
 
 describe('life-first surveys', () => {
-  it('guarantees a shareable active biosphere on 100 draws and at every requested rarity', () => {
+  it('guarantees a shareable SR+ active biosphere on 100 draws and at every supported rarity', () => {
     const pack = PACK_CATALOG.goldilocks_habitable;
+    expect(supported(pack)).toEqual(['SR', 'SSR', 'UR']);
+    expect(getLevelProbabilities(1, pack.id)).toMatchObject({ N: 0, R: 0 });
+    expect(() => generateBodyForTargetRarity('N', pack, 0x615e)).toThrow(/below pack minimum/i);
+    expect(() => generateBodyForTargetRarity('R', pack, 0x615e)).toThrow(/below pack minimum/i);
     const { bodies } = rollPack(pack.id, 100, 10, INITIAL_PITY, 0xa11f00d);
     expect(bodies).toHaveLength(100);
-    for (const rarity of RARITY_ORDER) {
+    for (const rarity of supported(pack)) {
       for (const realChanceBoost of [0, 100]) {
         const body = generateBodyForTargetRarity(rarity, { ...pack, realChanceBoost }, 0x615e);
         expect(body.rarity).toBe(rarity);
@@ -812,17 +833,31 @@ describe('life-first surveys', () => {
     }
     for (const body of bodies) {
       expect(body.biosphere.hasLife).toBe(true);
+      expect(RARITY_ORDER.indexOf(body.rarity)).toBeGreaterThanOrEqual(2);
+      expect(body.score).toBeGreaterThanOrEqual(120);
       expect(rebuild(body)).toStrictEqual(body);
     }
   });
 
-  it.each(['deep_basic', 'deep_rare'] as const)('keeps %s rich in terrestrial and living worlds', id => {
-    const { bodies } = rollPack(id, 4000, PACK_CATALOG[id].unlockLevel, INITIAL_PITY, 0x83aa9fa1);
-    const fraction = (test: (b: CelestialBody) => boolean) => bodies.filter(test).length / bodies.length;
-    expect(fraction(b => b.category === 'terrestrial')).toBeGreaterThanOrEqual(0.50);
-    expect(fraction(b => b.category === 'small_body')).toBeLessThanOrEqual(0.12);
-    expect(fraction(b => ['star', 'compact', 'black_hole'].includes(b.category))).toBeLessThanOrEqual(0.18);
-    expect(fraction(b => b.biosphere.hasLife)).toBeGreaterThanOrEqual(0.22);
+  it('enforces SR+ on every procedural life-bearing world and keeps deep surveys rich in terrestrial and SR+ life', () => {
+    for (let s = 0; s < 1500; s++) {
+      const b = generateBodyFromIdentity(procedural(s, (s * 2654435761) >>> 0, s & 15));
+      if (b.biosphere.hasLife) {
+        expect(RARITY_ORDER.indexOf(b.rarity)).toBeGreaterThanOrEqual(2);
+        expect(b.score).toBeGreaterThanOrEqual(120);
+        expect(b.score).toBe(rankToScore(b.combinedRank));
+      }
+    }
+    for (const id of ['deep_basic', 'deep_rare'] as const) {
+      const { bodies } = rollPack(id, 4000, PACK_CATALOG[id].unlockLevel, INITIAL_PITY, 0x83aa9fa1);
+      const fraction = (test: (b: CelestialBody) => boolean) => bodies.filter(test).length / bodies.length;
+      expect(fraction(b => b.category === 'terrestrial')).toBeGreaterThanOrEqual(0.50);
+      expect(fraction(b => b.category === 'small_body')).toBeLessThanOrEqual(0.12);
+      expect(fraction(b => ['star', 'compact', 'black_hole'].includes(b.category))).toBeLessThanOrEqual(0.18);
+      expect(bodies.filter(b => b.biosphere.hasLife && RARITY_ORDER.indexOf(b.rarity) < 2)).toHaveLength(0);
+      const srPlus = bodies.filter(b => RARITY_ORDER.indexOf(b.rarity) >= 2);
+      expect(srPlus.filter(b => b.biosphere.hasLife).length / srPlus.length).toBeGreaterThanOrEqual(0.50);
+    }
   });
 });
 

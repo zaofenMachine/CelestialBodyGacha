@@ -28,7 +28,9 @@ afterEach(() => {
 
 describe('survey stock and supply chests', () => {
   it('charges only available standard stock, retains partial intervals and refills offline up to the cap', () => {
-    expect(state()).toMatchObject({ gmMode: false, packEnergy: 20, pendingChests: 0 });
+    expect(state()).toMatchObject({ packEnergy: 20, pendingChests: 0 });
+    expect('gmMode' in state()).toBe(false);
+    expect('gmMode' in save()).toBe(false);
     expect(state().tray.map(t => [t.packId, t.cardCount, t.quantity])).toEqual([['market_exoplanet', 3, 1], ['fictional_multiverse', 1, 1]]);
     expect(save().fictionalStarterGranted).toBe(true);
     vi.setSystemTime(start + 100_000); // Time spent at the cap cannot be banked.
@@ -72,53 +74,64 @@ describe('survey stock and supply chests', () => {
     expect(state().trophyCompletedTiers.sector_regular).toBe(1);
     expect(state().pendingChests).toBe(totalEntitled());
     const before = packsInTray();
-    const first = state().openPendingChest(), second = state().openPendingChest();
-    expect(first).toHaveLength(2);
-    expect(second).toHaveLength(2);
-    expect(second[1]).toMatchObject({ packId: 'goldilocks_habitable', cardCount: 2 });
-    expect(new Set([...first, ...second].map(p => p.instanceId)).size).toBe(4);
-    expect(packsInTray()).toBe(before + 4);
-    expect(state().tray.find(t => t.packId === featured.id)?.quantity).toBe(2);
-    expect(state().pendingChests).toBe(totalEntitled() - 2);
+    const pendingBefore = state().pendingChests;
+    expect(pendingBefore).toBeGreaterThanOrEqual(2);
+    const claimed = state().openPendingChest();
+    expect(claimed).toHaveLength(pendingBefore * 2);
+    expect(claimed[3]).toMatchObject({ packId: 'goldilocks_habitable', cardCount: 2 });
+    expect(packsInTray()).toBe(before + pendingBefore * 2);
+    expect(state().tray.find(t => t.packId === featured.id)?.quantity).toBeGreaterThanOrEqual(2);
+    expect(state().pendingChests).toBe(0);
+    expect(state().openedChests).toBe(pendingBefore);
+    expect(state().openPendingChest()).toEqual([]);
   });
 
-  it('persists GM, guards its helpers and allows low-level specialty pulls only with an entitlement', () => {
-    state().gmAddChests();
-    expect(state().pendingChests).toBe(0);
+  it('removes GM mode completely, strips injected gmMode flags and allows specialty pulls only with an entitlement', async () => {
+    const raw = state() as unknown as Record<string, unknown>;
+    for (const key of ['gmMode', 'toggleGmMode', 'gmAddChests', 'gmRefillEnergy', 'gmResetMarketClaims']) {
+      expect(raw[key]).toBeUndefined();
+    }
+    const forged = JSON.stringify({ ...save(), gmMode: true, level: 50, packEnergy: 0 });
+    expect(state().importSaveJson(forged)).toBe(true);
+    expect('gmMode' in save()).toBe(false);
+    localStorage.setItem(storageKey, forged);
+    vi.resetModules();
+    const reloaded = (await import('../gameStore')).useGameStore.getState();
+    expect('gmMode' in reloaded).toBe(false);
+    expect('gmMode' in JSON.parse(localStorage.getItem(storageKey)!)).toBe(false);
+    reloaded.selectPack('legendary_gravwave');
+    expect(reloaded.selectedPackId).toBe('deep_basic');
+    expect(reloaded.performPull('legendary_gravwave', 10)).toEqual([]);
+    expect(reloaded.performPull('deep_basic', 1)).toEqual([]);
+
+    state().resetSave();
     const slot = getCurrentMarketSlot(), pack = slot.packs[5];
     state().claimMarketPack(pack.id, pack.cardCount, slot.slotKey);
     const item = state().tray.at(-1)!;
     expect(state().performPull(pack.id, 1)).toEqual([]);
     const fromTray = state().performPull(pack.id, 2, item.instanceId);
     expect(fromTray).toHaveLength(2);
-    expect(fromTray.every(o => o.body.biosphere.hasLife)).toBe(true);
-    state().gmResetMarketClaims();
+    expect(fromTray.every(o => o.body.biosphere.hasLife && ['SR', 'SSR', 'UR'].includes(o.body.rarity))).toBe(true);
     expect(state().claimMarketPack(pack.id, 2, slot.slotKey)).toBe(false);
-    state().performPull('deep_basic', 10);
-    state().toggleGmMode();
-    state().selectPack('legendary_gravwave');
-    const gm = state().performPull('legendary_gravwave', 10);
-    expect(gm).toHaveLength(10);
-    expect(gm.every(o => ['SSR', 'UR'].includes(o.body.rarity))).toBe(true);
-    expect(state().packEnergy).toBe(10);
-    const pending = state().pendingChests;
-    state().gmAddChests();
-    expect(state().pendingChests).toBe(pending + 3);
-    state().gmRefillEnergy();
-    expect(state().packEnergy).toBe(20);
-    state().gmResetMarketClaims();
-    expect(state().claimMarketPack(pack.id, 2, slot.slotKey)).toBe(true);
-    expect(save().gmMode).toBe(true);
-    state().toggleGmMode();
-    expect(state().selectedPackId).toBe('deep_basic');
-    expect(state().performPull('legendary_gravwave', 1)).toEqual([]);
   });
 
-  it('migrates old ocean discoveries and records without reissuing starter gifts or retired trophies', () => {
+  it('migrates old ocean discoveries, strips gmMode and upgrades legacy fictional/life rarities without reissuing starter gifts', () => {
     const old = save();
     const id = 16;
     state().importShareCode(encodeShareCode({ isReal: true, realCatalogId: id, seedHi: 0, seedLo: id, timeSliceIndex: 0 }));
-    old.cards = [{ ...state().cards[0], source: 'pack' }];
+    const tatooine = generateBodyFromIdentity({ isReal: false, isFictional: true, fictionalCatalogId: 11, seedHi: 0, seedLo: 11, timeSliceIndex: 0 });
+    old.gmMode = true;
+    old.cards = [
+      { ...state().cards[0], source: 'pack' },
+      {
+        uid: tatooine.uid, isReal: false, isFictional: true, fictionalCatalogId: 11,
+        fictionalWork: tatooine.fictionalWork, fictionalMedium: tatooine.fictionalMedium,
+        seedHi: 0, seedLo: 11, timeSliceIndex: 0, rarity: 'SR', subtype: tatooine.subtype,
+        category: tatooine.category, score: 125, obtainedAt: start, source: 'pack',
+        lifeComplexity: tatooine.biosphere.complexity, solvent: tatooine.biosphere.solvent,
+        biochemistry: tatooine.biosphere.biochemistry,
+      },
+    ];
     old.tray = [];
     old.records = { farthestDistance: { value: 100 } };
     old.trophyCompletedTiers = { hexagon: 2, collector: 1 };
@@ -126,27 +139,33 @@ describe('survey stock and supply chests', () => {
     delete old.stats.exoticOceanUids;
     old.stats.hexagonUids = ['retired'];
     expect(state().importSaveJson(JSON.stringify(old))).toBe(true);
+    expect('gmMode' in save()).toBe(false);
     expect(state().records).toEqual({ deepestOcean: expect.objectContaining({ value: 0.3, realCatalogId: id }) });
     expect(state().stats.exoticOceanUids).toEqual([old.cards[0].uid]);
+    expect(state().cards.find(c => c.fictionalCatalogId === 11)?.rarity).toBe('SSR');
     expect(state().trophyCompletedTiers).toEqual({ collector: 1 });
     expect(state().tray).toHaveLength(0);
     expect(state().packEnergy).toBe(20);
   });
 
-  it('delivers both archives as single-card bonuses on schedule while keeping every other specialty available', () => {
+  it('claims all accumulated chests in one click while delivering both archives on schedule', () => {
     state().importSaveJson(JSON.stringify({ ...save(), level: 8, pendingChests: 40 }));
+    const claimed = state().openPendingChest();
+    expect(claimed).toHaveLength(80);
+    expect(state().pendingChests).toBe(0);
+    expect(state().openedChests).toBe(40);
     const bonusIds = [];
     for (let n = 1; n <= 40; n++) {
-      if (n === 15) expect(state().importSaveJson(state().exportSaveJson())).toBe(true);
-      const [primary, bonus] = state().openPendingChest();
+      const primary = claimed[(n - 1) * 2];
+      const bonus = claimed[(n - 1) * 2 + 1];
       bonusIds.push(bonus.packId);
       expect(['solar_nostalgia', 'fictional_multiverse']).not.toContain(primary.packId);
       expect(primary.quantity).toBe(1);
       if (n % 5 === 0) expect(bonus).toMatchObject({ packId: 'fictional_multiverse', quantity: 1, cardCount: 1 });
       else if (n % 4 === 3 || n % 20 === 16) expect(bonus).toMatchObject({ packId: 'solar_nostalgia', quantity: 1, cardCount: 1 });
       else if (n % 2 === 0) expect(bonus).toMatchObject({ packId: 'goldilocks_habitable', quantity: 1, cardCount: 2 });
-      expect(new Set(state().tray.map(t => t.packId)).size).toBe(state().tray.length);
     }
+    expect(new Set(state().tray.map(t => t.packId)).size).toBe(state().tray.length);
     expect(bonusIds.filter(p => p === 'fictional_multiverse')).toHaveLength(8);
     expect(bonusIds.filter(p => p === 'solar_nostalgia')).toHaveLength(10);
     expect(bonusIds).toEqual(expect.arrayContaining(['compact_abyss', 'legendary_gravwave']));
@@ -154,9 +173,12 @@ describe('survey stock and supply chests', () => {
     expect(state().openPendingChest()).toEqual([]);
     expect(packsInTray()).toBe(82);
   });
-  it('makes scheduled bonus packs available even at the starting level', () => {
+  it('makes scheduled bonus packs available even at the starting level in a single claim', () => {
     state().importSaveJson(JSON.stringify({ ...save(), pendingChests: 5 }));
-    const bonuses = Array.from({ length: 5 }, () => state().openPendingChest()[1]);
+    const claimed = state().openPendingChest();
+    expect(claimed).toHaveLength(10);
+    expect(state().pendingChests).toBe(0);
+    const bonuses = [1, 3, 5, 7, 9].map(i => claimed[i]);
     expect(bonuses[1]).toMatchObject({ packId: 'goldilocks_habitable', cardCount: 2 });
     expect(bonuses[2]).toMatchObject({ packId: 'solar_nostalgia', cardCount: 1, quantity: 1 });
     expect(bonuses[4]).toMatchObject({ packId: 'fictional_multiverse', cardCount: 1, quantity: 1 });

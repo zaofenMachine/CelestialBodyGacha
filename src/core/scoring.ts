@@ -18,6 +18,7 @@ export interface ScoreContext {
   subtype: CelestialSubtypeId;
   anomalies?: readonly AnomalyTag[];
   biosphere?: BiosphereProfile;
+  isFictional?: boolean;
   prominenceRank?: number;
   omitLongevityInScore?: boolean;
   peakPowerWatts?: number;
@@ -258,7 +259,16 @@ export function evaluateDimensions(p: PhysicsData, context: ScoreContext): Recor
 export function computeCelestialScore(physics: PhysicsData, context: ScoreContext) {
   const dimensions = evaluateDimensions(physics, context);
   const keys = DIMENSION_KEYS.filter((k) => k !== 'longevity' || !context.omitLongevityInScore);
-  const combinedRank = significant(exp(keys.reduce((sum, k) => sum + ln(dimensions[k].rank), 0) / keys.length));
-  const score = rankToScore(combinedRank);
+  let combinedRank = significant(exp(keys.reduce((sum, k) => sum + ln(dimensions[k].rank), 0) / keys.length));
+  let score = rankToScore(combinedRank);
+
+  // Guaranteed rarity floors: fictional worlds start at SSR (140+), life-bearing worlds start at SR (120+).
+  const floorScore = context.isFictional ? 140 : context.biosphere?.hasLife ? 120 : 0;
+  if (floorScore > 0 && score < floorScore) {
+    const mappedScore = floorScore + clamp(score / floorScore, 0, 1) * 4.9;
+    combinedRank = significant(pow10(20 - (mappedScore - 100) / 10));
+    score = rankToScore(combinedRank);
+  }
+
   return { dimensions, combinedRank, score, rarity: scoreToRarity(score) };
 }
