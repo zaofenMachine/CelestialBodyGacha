@@ -1,6 +1,7 @@
 import { renderCelestial2D } from './canvasFallback';
 import type { CelestialRenderer } from './shaderRenderer';
 import type { FrameReply, FrameRequest, RenderFrame } from './renderFrame';
+import { telemetry } from '../telemetry';
 
 export interface RenderedImage {
   image: ImageBitmap | HTMLCanvasElement;
@@ -29,9 +30,12 @@ async function renderInWorker(frame: RenderFrame, signal?: AbortSignal): Promise
     worker.onmessageerror = () => stopWorker(new Error('Invalid render worker response'));
     worker.onmessage = ({ data }: MessageEvent<FrameReply>) => {
       if ('error' in data) {
+        if (data.contextLost) telemetry.trackWebglContextLost();
+        telemetry.trackRenderError();
         stopWorker(new Error(data.error));
         return;
       }
+      if (data.compileMs !== undefined) telemetry.trackShaderCompile(data.compileMs);
       const request = requests.get(data.id);
       requests.delete(data.id);
       if (request) request.resolve({ image: data.bitmap, complete: data.complete });
@@ -66,7 +70,10 @@ function getLocalRenderer() {
   if (!localRenderer) {
     if (!localCanvas) {
       localCanvas = document.createElement('canvas');
-      localCanvas.addEventListener('webglcontextlost', event => event.preventDefault());
+      localCanvas.addEventListener('webglcontextlost', event => {
+        event.preventDefault();
+        telemetry.trackWebglContextLost();
+      });
       localCanvas.addEventListener('webglcontextrestored', () => { localRenderer = undefined; });
     }
     const canvas = localCanvas;
@@ -96,11 +103,14 @@ export async function renderFrame(frame: RenderFrame, signal?: AbortSignal): Pro
     try {
       const state = await renderer.prepare(frame);
       if (signal?.aborted) throw new DOMException('Viewport paused', 'AbortError');
+      const compileMs = renderer.consumeCompileMs();
+      if (compileMs !== undefined) telemetry.trackShaderCompile(compileMs);
       renderer.draw(frame, state);
       ctx.drawImage(renderer.canvas, 0, 0);
       return { image: canvas, complete: state.complete };
     } catch (error) {
       if (signal?.aborted) throw error;
+      telemetry.trackRenderError();
       // A lost or unsupported GL context can still display the procedural 2D view.
     }
   }

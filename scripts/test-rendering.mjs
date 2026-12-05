@@ -309,6 +309,16 @@ try {
   assert.equal(await button('虚构星界').getAttribute('aria-pressed'), 'false');
   assert.equal(await stage.getByRole('button', { name: '潘多拉', exact: true }).count(), 0);
   await stage.getByText(/真实天体 \d+ \/ 70 · 虚构星界 1 \/ 120/).waitFor();
+  // Verify Player Identity & Local Data drawer (UUID, local-only telemetry toggle, idle edition feedback).
+  await button('档案与数据').click();
+  const dataPanel = stage.getByRole('region', { name: '玩家档案与本地数据' });
+  await dataPanel.waitFor();
+  await dataPanel.getByText(/纯本地模式/).waitFor();
+  const uuidText = await dataPanel.locator('code').textContent();
+  assert.match(uuidText || '', /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  await dataPanel.getByRole('button', { name: '非常期待', exact: true }).click();
+  assert.equal((await save()).idleEditionInterest, 'very_interested');
+  await button('档案与数据').click();
   await button('赫罗图').click();
   await stage.locator('[data-star-point]').first().locator('circle').last().click();
   await verifyDossier(dialog, 'modal');

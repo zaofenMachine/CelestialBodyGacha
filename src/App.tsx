@@ -20,6 +20,7 @@ import { NamingPackModal } from './components/NamingPackModal';
 import { LevelOddsModal } from './components/LevelOddsModal';
 import { ShareCardModal } from './components/ShareCardModal';
 import { audioSynth } from './render/audioSynth';
+import { telemetry } from './telemetry';
 
 const Collection = lazy(() => import('./components/Collection').then(m => ({ default: m.Collection })));
 const HRDiagram = lazy(() => import('./components/HRDiagram').then(m => ({ default: m.HRDiagram })));
@@ -29,6 +30,7 @@ export const App: React.FC = () => {
   const {
     language: lang,
     muted,
+    telemetryEnabled,
     activeTab,
     selectedCard,
     selectedCardSource,
@@ -40,12 +42,38 @@ export const App: React.FC = () => {
     closeCardDetail,
     toggleFavorite,
     openShareModal,
+    importShareCode,
+    openCardDetail,
     dismissToast,
   } = useGameStore();
 
   useEffect(() => {
     audioSynth.setMuted(muted);
   }, [muted]);
+
+  // Initialize decoupled local-first telemetry & handle incoming ?code= share links once
+  useEffect(() => {
+    telemetry.init({ language: lang, enabled: telemetryEnabled });
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const code = params.get('code') || params.get('share');
+      if (code && code.trim().length >= 8) {
+        const res = importShareCode(code.trim());
+        if (res.ok) {
+          openCardDetail(res.body, 'shared');
+        }
+        params.delete('code');
+        params.delete('share');
+        const nextQuery = params.toString();
+        const nextUrl = window.location.pathname + (nextQuery ? `?${nextQuery}` : '') + window.location.hash;
+        window.history.replaceState(null, '', nextUrl);
+      }
+    } catch {
+      // Never affect startup on invalid query params
+    }
+    return () => telemetry.destroy();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Auto-dismiss floating toasts
   useEffect(() => {

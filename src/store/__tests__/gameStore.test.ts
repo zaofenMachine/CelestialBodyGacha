@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeShareCode } from '../../core/shareCode';
 import { generateBodyFromIdentity } from '../../core/generator';
 import { FICTIONAL_CATALOG } from '../../data/fictionalCatalog';
+import { isValidUuid } from '../../telemetry';
 import { ENERGY_REFILL_MS, getCurrentMarketSlot, reconstructBodyCached, useGameStore } from '../gameStore';
 
 const state = useGameStore.getState;
@@ -317,5 +318,34 @@ describe('fictional binder, records and trophies', () => {
       expect(state().trophyCompletedTiers.multiverse_pilgrim).toBe(completedTier);
     }
     expect(state().getTrophyList().find(t => t.id === 'catalog_pilgrim')!.currentValue).toBe(0);
+  });
+
+  it('persists anonymous visitor UUID across resets, saves telemetry preferences, and recovers from backup on corrupted save', async () => {
+    const initialVisitorId = state().visitorId;
+    expect(isValidUuid(initialVisitorId)).toBe(true);
+    state().performPull('deep_basic', 1);
+    state().setIdleEditionInterest('very_interested');
+    state().setTelemetryEnabled(false);
+    expect(save()).toMatchObject({
+      visitorId: initialVisitorId,
+      telemetryEnabled: false,
+      idleEditionInterest: 'very_interested',
+    });
+
+    // Save backup recovery: corrupt primary slot after a second write so backup holds the prior valid snapshot.
+    state().performPull('deep_basic', 1);
+    localStorage.setItem(storageKey, '{corrupted_json');
+    vi.resetModules();
+    const reloadedStore = (await import('../gameStore')).useGameStore;
+    const recovered = reloadedStore.getState();
+    expect(recovered.visitorId).toBe(initialVisitorId);
+    expect(recovered.totalPulls).toBe(1);
+    expect(recovered.idleEditionInterest).toBe('very_interested');
+
+    // Resetting the game save clears game progress while retaining the device visitor UUID.
+    recovered.resetSave();
+    const afterReset = reloadedStore.getState();
+    expect(afterReset.totalPulls).toBe(0);
+    expect(afterReset.visitorId).toBe(initialVisitorId);
   });
 });

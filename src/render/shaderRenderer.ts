@@ -135,6 +135,13 @@ export class CelestialRenderer {
   private readonly vao: WebGLVertexArrayObject;
   private readonly programs = new Map<string, { pending: Promise<Program>; ready?: Program }>();
   private readonly textures = new Map<string, Promise<Texture>>();
+  private lastCompileMs: number | undefined;
+
+  consumeCompileMs(): number | undefined {
+    const ms = this.lastCompileMs;
+    this.lastCompileMs = undefined;
+    return ms;
+  }
 
   constructor(readonly canvas: Surface, private readonly assetBase: string) {
     const gl = canvas.getContext('webgl2', {
@@ -155,6 +162,7 @@ export class CelestialRenderer {
 
   private async compileProgram(body: number, textured: boolean, compactLoops: boolean, analytic: boolean): Promise<Program> {
     const gl = this.gl;
+    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
     const textureCondition = body === -1 ? '(uHasSurfaceTex > 0.5)' : String(textured);
     const defines = [
       '#version 300 es', '#define BODY ' + body, '#define HAS_SURFACE_TEXTURE ' + textureCondition,
@@ -189,6 +197,9 @@ export class CelestialRenderer {
       const error = gl.getProgramInfoLog(prog);
       gl.deleteProgram(prog);
       throw new Error(error || 'Unable to link celestial shader');
+    }
+    if (typeof performance !== 'undefined') {
+      this.lastCompileMs = performance.now() - t0;
     }
     const u = (name: string) => gl.getUniformLocation(prog, name);
     const locations: UniformLocations = {

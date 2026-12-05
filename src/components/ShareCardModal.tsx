@@ -11,6 +11,7 @@ import {
 } from '../i18n';
 import { requestThumbnail } from '../render/thumbnails';
 import { useGameStore } from '../store/gameStore';
+import { telemetry } from '../telemetry';
 
 export const ShareCardModal: React.FC = () => {
   const { language: lang, shareTarget, closeShareModal } = useGameStore();
@@ -212,6 +213,7 @@ export const ShareCardModal: React.FC = () => {
   const handleDownloadPng = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    telemetry.trackShare('png');
     const url = canvas.toDataURL('image/png');
     const a = document.createElement('a');
     a.href = url;

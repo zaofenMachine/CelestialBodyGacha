@@ -24,5 +24,5 @@ export interface FrameRequest {
 }
 
 export type FrameReply =
-  | { id: number; bitmap: ImageBitmap; complete: boolean }
-  | { id: number; error: string };
+  | { id: number; bitmap: ImageBitmap; complete: boolean; compileMs?: number }
+  | { id: number; error: string; contextLost?: boolean };

@@ -1,10 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Check,
+  Copy,
+  Database,
   Dna,
   Download,
   Heart,
   KeyRound,
   Search,
+  ShieldCheck,
   Sparkles,
   Star,
   Trash2,
@@ -21,6 +25,7 @@ import { useGameStore } from '../store/gameStore';
 import { GRID_THUMB_SIZE } from '../render/thumbnails';
 import { CelestialThumb } from './CelestialThumb';
 import { audioSynth } from '../render/audioSynth';
+import { APP_VERSION, telemetry, type IdleEditionInterest } from '../telemetry';
 
 const CATEGORIES: CelestialCategory[] = [
   'small_body',
@@ -34,12 +39,19 @@ const CATEGORIES: CelestialCategory[] = [
 export const Collection: React.FC = () => {
   const {
     language: lang,
+    visitorId,
+    firstSeenAt,
+    acquisitionSource,
+    telemetryEnabled,
+    idleEditionInterest,
     cards,
     reconstructBody,
     importShareCode,
     exportSaveJson,
     importSaveJson,
     resetSave,
+    setTelemetryEnabled,
+    setIdleEditionInterest,
     openCardDetail,
     pushToast,
   } = useGameStore();
@@ -54,6 +66,8 @@ export const Collection: React.FC = () => {
   const [shareInput, setShareInput] = useState('');
   const [shareFeedback, setShareFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [showDataPanel, setShowDataPanel] = useState(false);
+  const [copiedUuid, setCopiedUuid] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -145,6 +159,48 @@ export const Collection: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
+  const handleDownloadTelemetry = (format: 'json' | 'csv') => {
+    const content = format === 'json' ? telemetry.exportLocalJson() : telemetry.exportLocalCsv();
+    const mime = format === 'json' ? 'application/json' : 'text/csv;charset=utf-8';
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `one-in-10e24-telemetry-${new Date().toISOString().slice(0, 10)}.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleCopyUuid = async () => {
+    try {
+      await navigator.clipboard.writeText(visitorId);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = visitorId;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopiedUuid(true);
+    window.setTimeout(() => setCopiedUuid(false), 1600);
+  };
+
+  const formatDurationShort = (ms: number) => {
+    const totalSec = Math.max(0, Math.round(ms / 1000));
+    const min = Math.floor(totalSec / 60);
+    const sec = totalSec % 60;
+    if (min >= 60) {
+      const hr = Math.floor(min / 60);
+      return lang === 'zh' ? `${hr} 小时 ${min % 60} 分` : `${hr}h ${min % 60}m`;
+    }
+    if (min > 0) return lang === 'zh' ? `${min} 分 ${sec} 秒` : `${min}m ${sec}s`;
+    return lang === 'zh' ? `${sec} 秒` : `${sec}s`;
+  };
+
+  const telemetrySummary = showDataPanel ? telemetry.getLocalSummary() : null;
+  const telemetryMode = telemetry.getMode();
+
   const handleImportSaveFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -181,8 +237,24 @@ export const Collection: React.FC = () => {
           </p>
         </div>
 
-        {/* Save Export / Import / Reset */}
-        <div className="flex items-center gap-1.5">
+        {/* Save Export / Import / Player Data / Reset */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            aria-expanded={showDataPanel}
+            onClick={() => {
+              audioSynth.playHoverTick();
+              setShowDataPanel((v) => !v);
+            }}
+            className={`text-xs px-3 py-1.5 rounded-xl border flex items-center gap-1.5 cursor-pointer transition-colors ${
+              showDataPanel
+                ? 'bg-sky-500/20 border-sky-400/50 text-sky-100'
+                : 'bg-slate-900/80 border-white/12 text-slate-300 hover:text-white'
+            }`}
+          >
+            <Database className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{lang === 'zh' ? '档案与数据' : 'Player Data'}</span>
+          </button>
           <button
             type="button"
             onClick={handleExportSave}
@@ -229,6 +301,142 @@ export const Collection: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Collapsible Player Identity, Local Backup & Telemetry Panel */}
+      {showDataPanel && telemetrySummary && (
+        <section
+          aria-label={lang === 'zh' ? '玩家档案与本地数据' : 'Player Identity & Local Data'}
+          className="glass-panel rounded-2xl p-4 border border-sky-400/25 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-sky-200">
+              <ShieldCheck className="w-4 h-4 text-emerald-300" />
+              <span>{lang === 'zh' ? '本地存档双备份保护 · 匿名访客标识' : 'Local Dual-Backup Save · Anonymous Visitor ID'}</span>
+            </div>
+            <span className="font-mono-sci text-[10px] px-2 py-0.5 rounded-full bg-slate-900/80 border border-white/10 text-slate-300">
+              v{APP_VERSION} ·{' '}
+              {telemetryMode === 'remote'
+                ? lang === 'zh' ? '远程批量模式' : 'Remote Batch'
+                : telemetryMode === 'local'
+                  ? lang === 'zh' ? '纯本地模式' : 'Local Only'
+                  : lang === 'zh' ? '统计已关闭' : 'Telemetry Off'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+            <div className="rounded-xl bg-slate-950/75 border border-white/8 p-2.5 space-y-1">
+              <div className="text-[10px] text-slate-400">{lang === 'zh' ? '匿名访客 UUID' : 'Anonymous Visitor UUID'}</div>
+              <div className="flex items-center justify-between gap-2">
+                <code className="font-mono-sci text-[11px] text-amber-200 truncate" title={visitorId}>
+                  {visitorId}
+                </code>
+                <button
+                  type="button"
+                  onClick={handleCopyUuid}
+                  className="shrink-0 px-2 py-0.5 rounded-md bg-white/8 hover:bg-white/15 text-[10px] text-slate-200 flex items-center gap-1 cursor-pointer"
+                >
+                  {copiedUuid ? <Check className="w-3 h-3 text-emerald-300" /> : <Copy className="w-3 h-3" />}
+                  {copiedUuid ? (lang === 'zh' ? '已复制' : 'Copied') : (lang === 'zh' ? '复制' : 'Copy')}
+                </button>
+              </div>
+              <div className="text-[10px] text-slate-400">
+                {lang === 'zh' ? '首次观测：' : 'First seen: '}
+                {new Date(firstSeenAt).toISOString().slice(0, 10)} · {acquisitionSource}
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-slate-950/75 border border-white/8 p-2.5 space-y-1">
+              <div className="text-[10px] text-slate-400">{lang === 'zh' ? '本地观测时长与统计' : 'Local Session & Activity'}</div>
+              <div className="font-mono-sci text-[11px] text-slate-200">
+                {lang === 'zh' ? '活跃 ' : 'Active '}
+                <span className="text-sky-200">{formatDurationShort(telemetrySummary.totalActiveForegroundMs)}</span>
+                {' · '}
+                {lang === 'zh' ? '后台 ' : 'Idle '}
+                <span className="text-slate-300">{formatDurationShort(telemetrySummary.totalBackgroundIdleMs)}</span>
+              </div>
+              <div className="text-[10px] text-slate-400">
+                {lang === 'zh'
+                  ? `累计会话 ${telemetrySummary.totalSessions} 次 · 统计批次数 ${telemetrySummary.totalBatchesFlushed}`
+                  : `${telemetrySummary.totalSessions} session(s) · ${telemetrySummary.totalBatchesFlushed} batch(es)`}
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-slate-950/75 border border-white/8 p-2.5 flex flex-col justify-between gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-300">{lang === 'zh' ? '匿名统计记录' : 'Anonymous Telemetry'}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={telemetryEnabled}
+                  onClick={() => setTelemetryEnabled(!telemetryEnabled)}
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer transition-colors ${
+                    telemetryEnabled
+                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                      : 'bg-slate-800 border-white/10 text-slate-400'
+                  }`}
+                >
+                  {telemetryEnabled ? (lang === 'zh' ? '已开启' : 'On') : (lang === 'zh' ? '已关闭' : 'Off')}
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleDownloadTelemetry('json')}
+                  className="flex-1 text-[10px] px-2 py-1 rounded-lg bg-slate-900 border border-white/10 text-slate-300 hover:text-white cursor-pointer"
+                >
+                  {lang === 'zh' ? '导出统计 JSON' : 'Export JSON'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDownloadTelemetry('csv')}
+                  className="flex-1 text-[10px] px-2 py-1 rounded-lg bg-slate-900 border border-white/10 text-slate-300 hover:text-white cursor-pointer"
+                >
+                  {lang === 'zh' ? '导出统计 CSV' : 'Export CSV'}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/8 text-xs">
+            <span className="text-slate-300">
+              {lang === 'zh'
+                ? '未来如果推出《挂机探索正式版》，你有兴趣体验吗？'
+                : 'Interested in a future Idle Deep-Space Exploration edition?'}
+            </span>
+            <div className="flex items-center gap-1.5">
+              {(
+                [
+                  ['very_interested', '非常期待', 'Very interested'],
+                  ['interested', '有兴趣', 'Interested'],
+                  ['not_interested', '暂不需要', 'Not now'],
+                ] as Array<[IdleEditionInterest, string, string]>
+              ).map(([choice, zh, en]) => (
+                <button
+                  key={choice}
+                  type="button"
+                  aria-pressed={idleEditionInterest === choice}
+                  onClick={() => {
+                    audioSynth.playHoverTick();
+                    setIdleEditionInterest(choice);
+                    pushToast({
+                      kind: 'info',
+                      rarity: 'SR',
+                      text: { zh: '已记录你的想法，感谢反馈！', en: 'Feedback saved locally, thank you!' },
+                    });
+                  }}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium border cursor-pointer transition-colors ${
+                    idleEditionInterest === choice
+                      ? 'bg-amber-400/20 border-amber-300/60 text-amber-100'
+                      : 'bg-slate-900/75 border-white/10 text-slate-300 hover:border-white/25'
+                  }`}
+                >
+                  {lang === 'zh' ? zh : en}
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Share Code Import Bar (Zero-Server Crockford Base32 + CRC16) */}
       <form

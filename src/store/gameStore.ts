@@ -25,9 +25,18 @@ import { generateBodyFromIdentity, generateNamingPackBody } from '../core/genera
 import { decodeShareCode, encodeShareCode, type BodyIdentity } from '../core/shareCode';
 import { TROPHY_DEFINITIONS } from '../data/anomalies';
 import { REAL_CATALOG_MAP } from '../data/realCatalog';
+import {
+  isValidUuid,
+  loadOrCreateVisitorIdentity,
+  telemetry,
+  type IdleEditionInterest,
+  type PullInputMode,
+  type PullTrackingItem,
+} from '../telemetry';
 import { consumeTrayPack, mergeTray, trayPack } from './tray';
 
 const STORAGE_KEY = 'one_in_10e24_save_v1';
+const BACKUP_STORAGE_KEY = 'one_in_10e24_save_v1_backup';
 const MAX_STORED_CARDS = 1200;
 export const MAX_PACK_ENERGY = 20;
 export const ENERGY_REFILL_MS = 10_000;
@@ -60,6 +69,11 @@ export interface LevelUpSnapshot {
 
 interface PersistedSave {
   version: 1;
+  visitorId: string;
+  firstSeenAt: number;
+  acquisitionSource: string;
+  telemetryEnabled: boolean;
+  idleEditionInterest: IdleEditionInterest;
   language: Language;
   muted: boolean;
   packEnergy: number;
@@ -98,8 +112,14 @@ interface PersistedSave {
 const fictionalWelcomePack = () => trayPack('fictional_multiverse', 1, 'starter');
 
 function createInitialPersisted(): PersistedSave {
+  const identity = loadOrCreateVisitorIdentity();
   return {
     version: 1,
+    visitorId: identity.visitorId,
+    firstSeenAt: identity.firstSeenAt,
+    acquisitionSource: identity.acquisitionSource,
+    telemetryEnabled: identity.telemetryEnabled,
+    idleEditionInterest: 'none',
     language: 'zh',
     muted: false,
     packEnergy: MAX_PACK_ENERGY,
@@ -165,6 +185,24 @@ function needsRarityFloorMigration(c: CompactCardRecord): boolean {
   return false;
 }
 
+function sanitizeInterest(value: unknown): IdleEditionInterest {
+  return value === 'interested' || value === 'very_interested' || value === 'not_interested' ? value : 'none';
+}
+
+function toPullTrack(body: CelestialBody): PullTrackingItem {
+  return {
+    category: body.category,
+    rarity: body.rarity,
+    isReal: body.isReal,
+    isFictional: body.isFictional,
+    fictionalCatalogId: body.fictionalCatalogId,
+    lifeComplexity: body.biosphere.complexity,
+    solvent: body.oceanDetail.hasOcean && !body.biosphere.hasLife && body.visual.supercriticalSheen > 0.2
+      ? 'supercritical_ocean'
+      : body.biosphere.solvent,
+  };
+}
+
 function restoreSave(parsed: Partial<PersistedSave> & { gmMode?: unknown }): PersistedSave {
   const base = createInitialPersisted();
   const { gmMode: _removedGm, ...safeParsed } = parsed;
@@ -175,8 +213,16 @@ function restoreSave(parsed: Partial<PersistedSave> & { gmMode?: unknown }): Per
   const { hexagonUids: _oldUids, ...stats } = legacyStats;
   const cards = Array.isArray(safeParsed.cards) ? safeParsed.cards : [];
   const grants = Array.isArray(safeParsed.tray) ? safeParsed.tray : base.tray.filter(t => t.packId !== 'fictional_multiverse');
+  const visitorId = isValidUuid(safeParsed.visitorId) ? safeParsed.visitorId : base.visitorId;
+  const firstSeenAt = Number.isFinite(safeParsed.firstSeenAt) ? safeParsed.firstSeenAt! : base.firstSeenAt;
+  const acquisitionSource = typeof safeParsed.acquisitionSource === 'string' && safeParsed.acquisitionSource
+    ? safeParsed.acquisitionSource
+    : base.acquisitionSource;
+  const telemetryEnabled = typeof safeParsed.telemetryEnabled === 'boolean' ? safeParsed.telemetryEnabled : base.telemetryEnabled;
+  const idleEditionInterest = sanitizeInterest(safeParsed.idleEditionInterest);
   const restored = {
     ...base, ...safeParsed, records, trophyCompletedTiers, cards,
+    visitorId, firstSeenAt, acquisitionSource, telemetryEnabled, idleEditionInterest,
     packEnergy: Number.isFinite(safeParsed.packEnergy) ? Math.min(MAX_PACK_ENERGY, Math.max(0, Math.floor(safeParsed.packEnergy!))) : base.packEnergy,
     lastEnergyRefillAt: Number.isFinite(safeParsed.lastEnergyRefillAt) ? safeParsed.lastEnergyRefillAt! : base.lastEnergyRefillAt,
     pity: { ...base.pity, ...safeParsed.pity },
@@ -185,6 +231,7 @@ function restoreSave(parsed: Partial<PersistedSave> & { gmMode?: unknown }): Per
     fictionalStarterGranted: true,
     xpPips: Array.isArray(safeParsed.xpPips) ? safeParsed.xpPips : [],
   };
+  telemetry.syncIdentity({ visitorId, firstSeenAt, acquisitionSource, telemetryEnabled });
   // Older compact cards have enough identity data to recover historical oceans once.
   if (!Array.isArray(stats.exoticOceanUids)) {
     const exotic = new Set<string>();
@@ -218,16 +265,26 @@ function restoreSave(parsed: Partial<PersistedSave> & { gmMode?: unknown }): Per
   return { ...restored, ...refilledStock(restored, Date.now()) };
 }
 
+function parseSavedSlot(raw: string | null): (Partial<PersistedSave> & { gmMode?: unknown }) | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<PersistedSave> & { gmMode?: unknown };
+    return parsed && parsed.version === 1 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 function loadPersisted(): PersistedSave {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialPersisted();
-    const parsed = JSON.parse(raw) as Partial<PersistedSave> & { gmMode?: unknown };
-    if (!parsed || parsed.version !== 1) return createInitialPersisted();
+    const primary = parseSavedSlot(localStorage.getItem(STORAGE_KEY));
+    const recoveredFromBackup = !primary;
+    const parsed = primary ?? parseSavedSlot(localStorage.getItem(BACKUP_STORAGE_KEY));
+    if (!parsed) return createInitialPersisted();
     const restored = restoreSave(parsed);
     const hadLegacyRarity = Array.isArray(parsed.cards) && parsed.cards.some(needsRarityFloorMigration);
-    if (!parsed.stats?.exoticOceanUids || parsed.fictionalStarterGranted !== true ||
-        'gmMode' in parsed || hadLegacyRarity ||
+    if (recoveredFromBackup || !parsed.stats?.exoticOceanUids || parsed.fictionalStarterGranted !== true ||
+        !isValidUuid(parsed.visitorId) || 'gmMode' in parsed || hadLegacyRarity ||
         parsed.tray?.length !== restored.tray.length ||
         parsed.tray?.some((item, idx) => item.instanceId !== 'tray:' + item.packId || !item.quantity || restored.tray[idx]?.packId !== item.packId)) savePersisted(restored);
     return restored;
@@ -247,7 +304,12 @@ function savePersisted(data: PersistedSave): void {
       cards: data.cards.slice(0, MAX_STORED_CARDS),
       claimedMarketClaims: trimmedClaims,
     };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(compact));
+    const serialized = JSON.stringify(compact);
+    const prev = localStorage.getItem(STORAGE_KEY);
+    if (prev && prev !== serialized && parseSavedSlot(prev)) {
+      localStorage.setItem(BACKUP_STORAGE_KEY, prev);
+    }
+    localStorage.setItem(STORAGE_KEY, serialized);
   } catch {
     // Ignore storage quota errors gracefully
   }
@@ -453,6 +515,8 @@ export interface GameStoreState extends Omit<PersistedSave, 'version'> {
   // Actions
   setLanguage: (lang: Language) => void;
   toggleMute: () => void;
+  setTelemetryEnabled: (enabled: boolean) => void;
+  setIdleEditionInterest: (choice: IdleEditionInterest) => void;
   syncPackEnergy: (nowMs: number) => void;
   setActiveTab: (tab: ActiveTab) => void;
   selectPack: (packId: PackId, trayInstanceId?: string | null) => void;
@@ -468,13 +532,13 @@ export interface GameStoreState extends Omit<PersistedSave, 'version'> {
   pushToast: (toast: Omit<ToastNotice, 'id'>) => void;
 
   // Gameplay actions
-  performPull: (packId: PackId, count: number, trayInstanceId?: string | null) => PullOutcomeItem[];
+  performPull: (packId: PackId, count: number, trayInstanceId?: string | null, pullMode?: PullInputMode) => PullOutcomeItem[];
   performNamingPack: (promptText: string) => PullOutcomeItem;
   claimMarketPack: (packId: PackId, cardCount: number, slotKey: string) => boolean;
   openPendingChest: () => TrayPackItem[];
   toggleFavorite: (uid: string) => void;
   importShareCode: (code: string) => { ok: true; body: CelestialBody; isNew: boolean } | { ok: false; error: string };
-  recordShareAction: () => void;
+  recordShareAction: (kind?: 'code' | 'png') => void;
   getTrophyList: () => TrophyProgress[];
   reconstructBody: (rec: CompactCardRecord) => CelestialBody;
   exportSaveJson: () => string;
@@ -487,6 +551,11 @@ const initial = loadPersisted();
 function extractPersisted(s: GameStoreState): PersistedSave {
   return {
     version: 1,
+    visitorId: s.visitorId,
+    firstSeenAt: s.firstSeenAt,
+    acquisitionSource: s.acquisitionSource,
+    telemetryEnabled: s.telemetryEnabled,
+    idleEditionInterest: s.idleEditionInterest,
     language: s.language,
     muted: s.muted,
     packEnergy: s.packEnergy,
@@ -713,11 +782,24 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   setLanguage: (language) => {
     set({ language });
+    telemetry.setLanguage(language);
     savePersisted(extractPersisted(get()));
   },
 
   toggleMute: () => {
     set((s) => ({ muted: !s.muted }));
+    savePersisted(extractPersisted(get()));
+  },
+
+  setTelemetryEnabled: (telemetryEnabled) => {
+    set({ telemetryEnabled });
+    telemetry.setEnabled(telemetryEnabled);
+    savePersisted(extractPersisted(get()));
+  },
+
+  setIdleEditionInterest: (idleEditionInterest) => {
+    set({ idleEditionInterest });
+    telemetry.trackIdleInterest(idleEditionInterest);
     savePersisted(extractPersisted(get()));
   },
 
@@ -740,10 +822,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set({ selectedPackId: packId, activeTrayInstanceId: trayInstanceId });
   },
 
-  openCardDetail: (body, source = 'pack') => set({ selectedCard: body, selectedCardSource: source }),
+  openCardDetail: (body, source = 'pack') => {
+    telemetry.trackDossierOpen(body.biosphere.hasLife);
+    set({ selectedCard: body, selectedCardSource: source });
+  },
 
   openCardByCompact: (rec) => {
     const body = reconstructBodyCached(rec);
+    telemetry.trackDossierOpen(body.biosphere.hasLife);
     set({ selectedCard: body, selectedCardSource: rec.source });
   },
 
@@ -769,7 +855,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set((s) => ({ toasts: [...s.toasts.slice(-3), { ...toast, id }] }));
   },
 
-  performPull: (packId, count, trayInstanceId = null) => {
+  performPull: (packId, count, trayInstanceId = null, pullMode = 'manual') => {
     const state = get();
     const pack = PACK_CATALOG[packId];
     const now = Date.now();
@@ -804,6 +890,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       } : {}),
       toasts: [...s.toasts.slice(-2), ...newToasts].slice(-4),
     }));
+    telemetry.trackPulls(packId, bodies.map(toPullTrack), pullMode);
     savePersisted(extractPersisted(get()));
     return outcomes;
   },
@@ -823,6 +910,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       ...patch,
       toasts: [...s.toasts.slice(-2), ...newToasts].slice(-4),
     }));
+    telemetry.trackPulls('naming_pack', [toPullTrack(body)], 'manual');
     savePersisted(extractPersisted(get()));
     return outcomes[0];
   },
@@ -866,6 +954,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       ].slice(-4),
     }));
 
+    telemetry.trackMarketClaim(packId, 1);
     savePersisted(extractPersisted(get()));
     return true;
   },
@@ -933,14 +1022,21 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         text: toastText,
       }],
     });
+    telemetry.trackChestClaim(count, items.filter(item => item.packId === 'fictional_multiverse').length);
     savePersisted(extractPersisted(get()));
     return items;
   },
 
   toggleFavorite: (uid) => {
+    let added = false;
     set((s) => ({
-      cards: s.cards.map((c) => (c.uid === uid ? { ...c, favorite: !c.favorite } : c)),
+      cards: s.cards.map((c) => {
+        if (c.uid !== uid) return c;
+        added = !c.favorite;
+        return { ...c, favorite: added };
+      }),
     }));
+    telemetry.trackFavorite(added);
     savePersisted(extractPersisted(get()));
   },
 
@@ -971,15 +1067,17 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const progress = { cards: nextCards, stats: nextStats };
     const notices: ToastNotice[] = [];
     set({ ...awardProgress(state, progress, [], notices), ...progress, toasts: [...state.toasts, ...notices].slice(-4) });
+    telemetry.trackShareImport();
     savePersisted(extractPersisted(get()));
     return { ok: true, body, isNew };
   },
 
-  recordShareAction: () => {
+  recordShareAction: (kind = 'code') => {
     const state = get();
     const stats = { ...state.stats, shareOrImportCount: state.stats.shareOrImportCount + 1 };
     const notices: ToastNotice[] = [];
     set({ ...awardProgress(state, { stats }, [], notices), stats, toasts: [...state.toasts, ...notices].slice(-4) });
+    telemetry.trackShare(kind);
     savePersisted(extractPersisted(get()));
   },
 
@@ -1028,6 +1126,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const fresh = createInitialPersisted();
     bodyCache.clear();
     localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(BACKUP_STORAGE_KEY);
     set({
       ...fresh,
       recentTrayLandingId: null,

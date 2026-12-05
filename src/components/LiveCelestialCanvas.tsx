@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { VisualParams } from '../types/celestial';
 import { GRID_THUMB_SIZE, requestThumbnail } from '../render/thumbnails';
 import { renderFrame } from '../render/renderClient';
+import { telemetry } from '../telemetry';
 
 interface LiveCelestialCanvasProps {
   visual: VisualParams;
@@ -47,6 +48,9 @@ export const LiveCelestialCanvas: React.FC<LiveCelestialCanvasProps> = ({
     let raf = 0;
     let width = 0;
     let height = 0;
+    let fpsFrames = 0;
+    let fpsWindowStart = performance.now();
+    let fpsReported = false;
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
@@ -83,6 +87,14 @@ export const LiveCelestialCanvas: React.FC<LiveCelestialCanvasProps> = ({
         if (active && v === visualRef.current) {
           ctx.drawImage(image, 0, 0, width, height);
           hasLiveFrame = true;
+          if (!fpsReported) {
+            fpsFrames += 1;
+            const elapsed = performance.now() - fpsWindowStart;
+            if (elapsed >= 2000 && fpsFrames >= 4) {
+              telemetry.trackFpsSample((fpsFrames * 1000) / elapsed);
+              fpsReported = true;
+            }
+          }
         }
         if ('close' in image) image.close();
       } catch (error) {
