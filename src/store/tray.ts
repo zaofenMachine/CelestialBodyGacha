@@ -4,6 +4,32 @@ import { PACK_CATALOG } from '../core/gacha';
 type TrayGrant = Omit<TrayPackItem, 'quantity'> & { quantity?: number };
 const positiveInt = (n: number) => Number.isSafeInteger(n) && n > 0;
 
+export const TRAY_PACK_PRIORITY: readonly PackId[] = [
+  'fictional_multiverse',
+  'goldilocks_habitable',
+  'solar_nostalgia',
+  'legendary_gravwave',
+  'compact_abyss',
+  'deep_rare',
+  'market_exoplanet',
+  'market_orion',
+  'market_local_group',
+  'market_ancient_giants',
+  'market_remnant',
+  'market_comet_swarm',
+  'deep_basic',
+];
+
+const PRIORITY_RANK = new Map<PackId, number>(TRAY_PACK_PRIORITY.map((id, idx) => [id, idx]));
+
+export function getTrayPackPriority(packId: PackId): number {
+  return PRIORITY_RANK.get(packId) ?? TRAY_PACK_PRIORITY.length;
+}
+
+export function sortTray(items: readonly TrayPackItem[]): TrayPackItem[] {
+  return [...items].sort((a, b) => getTrayPackPriority(a.packId) - getTrayPackPriority(b.packId));
+}
+
 export function trayPack(packId: PackId, cardCount: number, source: TrayPackItem['source']): TrayPackItem {
   return { instanceId: 'tray:' + packId, packId, cardCount, quantity: 1, source };
 }
@@ -33,7 +59,7 @@ export function mergeTray(grants: readonly TrayGrant[]): TrayPackItem[] {
       stack.quantity += quantity;
     }
   }
-  return [...stacks.values()];
+  return sortTray([...stacks.values()]);
 }
 
 export function consumeTrayPack(tray: TrayPackItem[], item: TrayPackItem): TrayPackItem[] {

@@ -1,13 +1,10 @@
 import { useGameStore } from '../store/gameStore';
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
-  Clock,
   Compass,
   Dna,
   Heart,
   Orbit,
-  RotateCcw,
-  Ruler,
   Share2,
   Skull,
   Sparkles,
@@ -37,7 +34,6 @@ import {
 } from '../i18n';
 import { SUBTYPE_MAP } from '../data/taxonomy';
 import { BIOCHEMISTRY_LABELS, LIFE_COMPLEXITY_LABELS, SOLVENT_LABELS } from '../data/biosphere';
-import { previewBodyAtEvolutionProgress } from '../core/generator';
 import { LiveCelestialCanvas } from './LiveCelestialCanvas';
 import { audioSynth } from '../render/audioSynth';
 
@@ -53,15 +49,6 @@ interface CelestialCardProps {
   onShare?: () => void;
   onClose?: () => void;
 }
-
-const SCALE_ANCHORS = [
-  { key: 'everest', radiusKm: 8.848, zh: '珠穆朗玛峰', en: 'Mt. Everest' },
-  { key: 'moon', radiusKm: 1737.4, zh: '月球', en: 'Moon' },
-  { key: 'earth', radiusKm: 6371, zh: '地球', en: 'Earth' },
-  { key: 'jupiter', radiusKm: 69911, zh: '木星', en: 'Jupiter' },
-  { key: 'sun', radiusKm: 696340, zh: '太阳', en: 'Sun' },
-  { key: 'au', radiusKm: 149597871, zh: '1 天文单位', en: '1 AU' },
-] as const;
 
 const SURVIVAL_BADGE_STYLES: Record<CelestialBody['survival']['tier'], string> = {
   instant_vaporize: 'bg-rose-500/20 text-rose-200 border-rose-400/40',
@@ -88,23 +75,12 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
     (mode === 'stack' && s.selectedCard)));
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [tilting, setTilting] = useState(false);
-  const [showScale, setShowScale] = useState(false);
-  const [showEvolution, setShowEvolution] = useState(false);
-  const [evoProgress, setEvoProgress] = useState<number>(body.physics.lifeProgress);
 
-  const isEvolutionModified =
-    showEvolution && Math.abs(evoProgress - body.physics.lifeProgress) > 0.015;
-
-  const evoPreview = useMemo(() => {
-    if (!isEvolutionModified) return null;
-    return previewBodyAtEvolutionProgress(body, evoProgress);
-  }, [body, evoProgress, isEvolutionModified]);
-
-  const activeVisual = evoPreview ? evoPreview.visual : body.visual;
-  const orbital = evoPreview?.orbitalDetail ?? body.orbitalDetail;
-  const activePhysics = evoPreview ? evoPreview.physics : body.physics;
-  const activeSurvival = evoPreview ? evoPreview.survival : body.survival;
-  const activeStageLabel = evoPreview ? evoPreview.stageLabel : body.timeSlice.stageLabel;
+  const activeVisual = body.visual;
+  const orbital = body.orbitalDetail;
+  const activePhysics = body.physics;
+  const activeSurvival = body.survival;
+  const activeStageLabel = body.timeSlice.stageLabel;
   const moons = body.companions.moonCount;
   const moonSummary = moons === undefined ? (lang === 'zh' ? '卫星数量未定' : 'Moon count unknown')
     : lang === 'zh' ? `${moons} 颗卫星` : `${moons} Moon(s)`;
@@ -120,10 +96,9 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
     if (e.pointerType === 'touch') return;
     const el = cardRef.current;
     if (!el) return;
-    if ((e.target as HTMLElement).closest('canvas, button, input')) {
-      el.style.setProperty('--rx', '0deg');
-      el.style.setProperty('--ry', '0deg');
-      if (tilting) setTilting(false);
+    // Allow hovering over the 3D planet preview to drive card tilt & lower-card holo glare,
+    // while keeping active canvas dragging steady for orbiting the planet.
+    if (e.buttons !== 0 && (e.target as HTMLElement).closest('canvas')) {
       return;
     }
     const rect = el.getBoundingClientRect();
@@ -149,12 +124,6 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
       el.style.setProperty('--my', '50%');
     }
     setTilting(false);
-  };
-
-  // Scale comparator position on log10 ruler from 0.1 km (-1) to 1e9 km (9)
-  const logToPercent = (radiusKm: number) => {
-    const val = Math.log10(Math.max(0.05, radiusKm));
-    return Math.max(2, Math.min(98, ((val + 1.3) / 10.6) * 100));
   };
 
   const isModal = mode === 'modal';
@@ -197,7 +166,7 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
           <div className="relative w-full h-[230px] sm:h-[250px] overflow-hidden border-b border-white/10 bg-[#03050c]">
             <LiveCelestialCanvas
               visual={activeVisual}
-              previewIdentity={isEvolutionModified ? undefined : body.uid}
+              previewIdentity={body.uid}
               interactive={true}
               paused={paused}
             />
@@ -784,114 +753,6 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                 </>
               )}
             </div>
-
-            {/* Interactive Creative Tool Toggles: Cosmic Scale Comparator & Evolution Time Machine */}
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  audioSynth.playHoverTick();
-                  setShowScale((v) => !v);
-                }}
-                className={`flex-1 py-2 px-3 rounded-xl text-xs font-medium border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  showScale
-                    ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
-                    : 'bg-slate-900/70 border-white/10 text-slate-300 hover:border-white/25'
-                }`}
-              >
-                <Ruler className="w-3.5 h-3.5" />
-                {pickText(UI_STRINGS.scaleComparator, lang)}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  audioSynth.playHoverTick();
-                  setShowEvolution((v) => !v);
-                }}
-                className={`flex-1 py-2 px-3 rounded-xl text-xs font-medium border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  showEvolution
-                    ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                    : 'bg-slate-900/70 border-white/10 text-slate-300 hover:border-white/25'
-                }`}
-              >
-                <Clock className="w-3.5 h-3.5" />
-                {pickText(UI_STRINGS.evolutionScrubber, lang)}
-              </button>
-            </div>
-
-            {/* Cosmic Scale Comparator Panel */}
-            {showScale && (
-              <div className="rounded-xl bg-slate-950/85 border border-sky-400/25 p-3 space-y-2.5">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-sky-200 font-semibold">
-                    {lang === 'zh' ? '对数尺度标尺 (km)' : 'Logarithmic Radius Scale'}
-                  </span>
-                  <span className="font-mono-sci text-slate-300">
-                    {(activePhysics.radiusKm / 6371).toExponential(2)} R⊕
-                  </span>
-                </div>
-                <div className="relative h-10 flex items-center">
-                  <div className="w-full h-1.5 rounded-full bg-slate-800 relative">
-                    {SCALE_ANCHORS.map((a) => (
-                      <div
-                        key={a.key}
-                        style={{ left: `${logToPercent(a.radiusKm)}%` }}
-                        className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
-                      >
-                        <div className="w-1.5 h-3 rounded-full bg-slate-500" />
-                        <span className="text-[9px] text-slate-400 mt-4 whitespace-nowrap">
-                          {lang === 'zh' ? a.zh : a.en}
-                        </span>
-                      </div>
-                    ))}
-                    {/* Current celestial body marker */}
-                    <div
-                      style={{
-                        left: `${logToPercent(activePhysics.radiusKm)}%`,
-                        backgroundColor: rarityMeta.hex,
-                        boxShadow: `0 0 12px ${rarityMeta.hex}`,
-                      }}
-                      className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full border-2 border-white transition-all duration-300"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Cosmic Time Machine Evolution Scrubber */}
-            {showEvolution && (
-              <div className="rounded-xl bg-slate-950/85 border border-amber-400/30 p-3 space-y-2">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-amber-200 font-semibold">
-                    {lang === 'zh' ? '拖动推演该天体的过去与未来（实时着色器）' : 'Scrub cosmic past & future (live shader)'}
-                  </span>
-                  {isEvolutionModified && (
-                    <button
-                      type="button"
-                      onClick={() => setEvoProgress(body.physics.lifeProgress)}
-                      className="text-amber-300 hover:text-amber-100 flex items-center gap-1 cursor-pointer"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      {pickText(UI_STRINGS.resetSlice, lang)}
-                    </button>
-                  )}
-                </div>
-                <input
-                  type="range"
-                  min={0.01}
-                  max={0.99}
-                  step={0.01}
-                  value={evoProgress}
-                  onChange={(e) => setEvoProgress(Number(e.target.value))}
-                  className="w-full accent-amber-400 cursor-pointer"
-                />
-                <div className="flex justify-between font-mono-sci text-[10px] text-slate-400">
-                  <span>{lang === 'zh' ? '诞生初期' : 'Birth'}</span>
-                  <span className="text-amber-200">{Math.round(evoProgress * 100)}%</span>
-                  <span>{lang === 'zh' ? '演化终末' : 'Endgame'}</span>
-                </div>
-              </div>
-            )}
 
             {body.lore && (
               <div className="rounded-xl bg-amber-500/8 border border-amber-300/20 p-3 text-xs text-slate-200 leading-relaxed">

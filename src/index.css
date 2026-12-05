@@ -146,6 +146,11 @@
   animation-delay: var(--ph, 0s);
 }
 
+.mini-pack-sway:hover,
+.mini-pack-sway:focus-visible {
+  animation-play-state: paused;
+}
+
 .pack-crimp-top,
 .pack-crimp-bottom {
   background-image: repeating-linear-gradient(

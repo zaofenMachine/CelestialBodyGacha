@@ -31,7 +31,7 @@ describe('survey stock and supply chests', () => {
     expect(state()).toMatchObject({ packEnergy: 20, pendingChests: 0 });
     expect('gmMode' in state()).toBe(false);
     expect('gmMode' in save()).toBe(false);
-    expect(state().tray.map(t => [t.packId, t.cardCount, t.quantity])).toEqual([['market_exoplanet', 3, 1], ['fictional_multiverse', 1, 1]]);
+    expect(state().tray.map(t => [t.packId, t.cardCount, t.quantity])).toEqual([['fictional_multiverse', 1, 1], ['market_exoplanet', 3, 1]]);
     expect(save().fictionalStarterGranted).toBe(true);
     vi.setSystemTime(start + 100_000); // Time spent at the cap cannot be banked.
     const spentAt = Date.now();
@@ -54,7 +54,7 @@ describe('survey stock and supply chests', () => {
   });
 
   it('pays each level and each new trophy tier exactly once, including market and share trophies', () => {
-    const item = state().tray[0];
+    const item = state().tray.find(t => t.packId === 'market_exoplanet')!;
     expect(state().performPull(item.packId, 10, item.instanceId)).toEqual([]);
     expect(state().performPull(item.packId, item.cardCount, item.instanceId)).toHaveLength(3);
     expect(state().performPull(item.packId, item.cardCount, item.instanceId)).toEqual([]);
@@ -107,7 +107,8 @@ describe('survey stock and supply chests', () => {
     state().resetSave();
     const slot = getCurrentMarketSlot(), pack = slot.packs[5];
     state().claimMarketPack(pack.id, pack.cardCount, slot.slotKey);
-    const item = state().tray.at(-1)!;
+    const item = state().tray.find(t => t.packId === pack.id)!;
+    expect(state().tray.map(t => t.packId)).toEqual(['fictional_multiverse', 'goldilocks_habitable', 'market_exoplanet']);
     expect(state().performPull(pack.id, 1)).toEqual([]);
     const fromTray = state().performPull(pack.id, 2, item.instanceId);
     expect(fromTray).toHaveLength(2);
@@ -170,6 +171,14 @@ describe('survey stock and supply chests', () => {
     expect(bonusIds.filter(p => p === 'solar_nostalgia')).toHaveLength(10);
     expect(bonusIds).toEqual(expect.arrayContaining(['compact_abyss', 'legendary_gravwave']));
     expect(state().tray.find(t => t.packId === 'fictional_multiverse')).toMatchObject({ cardCount: 1, quantity: 9 });
+    expect(state().tray.map(t => t.packId).slice(0, 6)).toEqual([
+      'fictional_multiverse',
+      'goldilocks_habitable',
+      'solar_nostalgia',
+      'legendary_gravwave',
+      'compact_abyss',
+      'deep_rare',
+    ]);
     expect(state().openPendingChest()).toEqual([]);
     expect(packsInTray()).toBe(82);
   });
@@ -231,9 +240,9 @@ describe('stacked tray and save migration', () => {
     vi.resetModules();
     const loaded = (await import('../gameStore')).useGameStore.getState();
     expect(loaded.tray).toHaveLength(3);
-    expect(loaded.tray[0]).toMatchObject({ instanceId: 'tray:market_orion', cardCount: 5, quantity: 2, cardQueue: [5, 3] });
+    expect(loaded.tray[0]).toMatchObject({ instanceId: 'tray:fictional_multiverse', quantity: 1, cardCount: 1, source: 'starter' });
     expect(loaded.tray[1]).toMatchObject({ packId: 'solar_nostalgia', quantity: 1, cardCount: 4 });
-    expect(loaded.tray[2]).toMatchObject({ instanceId: 'tray:fictional_multiverse', quantity: 1, cardCount: 1, source: 'starter' });
+    expect(loaded.tray[2]).toMatchObject({ instanceId: 'tray:market_orion', cardCount: 5, quantity: 2, cardQueue: [5, 3] });
     expect(JSON.parse(localStorage.getItem(storageKey)!)).toMatchObject({ fictionalStarterGranted: true, tray: JSON.parse(loaded.exportSaveJson()).tray });
     expect(state().importSaveJson(json)).toBe(true);
     expect(state().tray).toEqual(loaded.tray);

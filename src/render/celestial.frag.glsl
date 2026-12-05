@@ -1059,12 +1059,25 @@ vec3 renderTerrestrial(vec3 ro, vec3 rd, vec3 bg, vec3 lightDir) {
         vec3 warmCity = mix(uNightGlowColor, vec3(1.0, 0.94, 0.78), smoothstep(0.3, 0.9, metroCores));
         emissive += warmCity * cities * nightMask * uNightGlowIntensity * 1.65;
       } else if (uNightGlowMode == 1 && uNightGlowIntensity > 0.05) {
-        float pulse = 0.75 + 0.25 * sin(uTime * 1.2 + fbmRot(sn * 5.0, 2) * 7.0);
-        float bioSpecks = smoothstep(0.56, 0.84, fbmRot(sn * 12.0 + uSeed * 2.7, 3)) * (0.45 + 0.55 * noise3(sn * 42.0 + uSeed));
+        float pulse = 0.90 + 0.10 * sin(uTime * 0.75 + fbmRot(sn * 6.0, 2) * 5.0);
         bool fracturedCrust = (uBiomeStyle == 0 || uBiomeStyle == 3) && uIceLineae > 0.05;
-        float glowMask = (uBiomeStyle == 2 || fracturedCrust) ? sampleIceLineae(sn) : max(waterMask * 0.78, uBiosphereCoverage * 0.45);
-        if (fracturedCrust) bioSpecks = 0.56 + 0.44*bioSpecks;
-        emissive += uNightGlowColor * bioSpecks * glowMask * pulse * nightMask * uNightGlowIntensity * 0.58;
+        if (uBiomeStyle == 2 || fracturedCrust) {
+          float fissure = sampleIceLineae(sn);
+          float spark = 0.58 + 0.42 * smoothstep(0.42, 0.82, fbmRot(sn * 18.0 + uSeed * 2.7, 3));
+          emissive += uNightGlowColor * fissure * spark * pulse * nightMask * uNightGlowIntensity * 0.52;
+        } else {
+          // Delicate coastal reef rims & high-frequency starry bioluminescent shoals/canopy points
+          float coastRim = uOceanLevel > 0.05 ? exp(-abs(hC - seaThresh) * 30.0) : 0.0;
+          float fineFilament = pow(max(0.0, 1.0 - abs(fbmRot(sn * 24.0 + uSeed * 2.7, 3) * 2.0 - 1.0)), 6.0);
+          float pinpoints = pow(noise3(sn * 78.0 + uSeed * 11.3), 5.6) * 2.2
+                          + pow(noise3(sn * 155.0 + uSeed * 23.1), 5.0) * 1.1;
+          float region = smoothstep(0.48, 0.80, fbmRot(sn * 9.0 + uSeed * 3.1, 2));
+          float seaGlow = (coastRim * (0.32 + 0.68 * fineFilament) + fineFilament * 0.22) * waterMask;
+          float landGlow = pinpoints * region * (1.0 - smoothstep(0.15, 0.50, waterMask)) * max(0.25, uBiosphereCoverage);
+          float reefSpark = pinpoints * coastRim * 0.85;
+          vec3 bioCol = mix(uNightGlowColor, vec3(0.88, 1.0, 0.98), clamp(pinpoints * 0.35, 0.0, 0.55));
+          emissive += bioCol * (seaGlow * 0.38 + landGlow * 0.42 + reefSpark * 0.45) * pulse * nightMask * uNightGlowIntensity;
+        }
       } else if (uNightGlowMode == 4 && uNightGlowIntensity > 0.05) {
         // L6 Transcendent Computronium Ecumenopolis: crisp planetary cyan-gold geometric energy lattice!
         float lon = atan(sn.z, sn.x);

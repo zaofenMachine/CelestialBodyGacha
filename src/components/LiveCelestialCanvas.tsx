@@ -147,12 +147,22 @@ export const LiveCelestialCanvas: React.FC<LiveCelestialCanvasProps> = ({
     orbitRef.current.zoom = initialZoom;
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    if (!interactive) return;
-    e.stopPropagation();
-    const delta = e.deltaY > 0 ? -0.08 : 0.08;
-    orbitRef.current.zoom = Math.max(0.7, Math.min(1.75, orbitRef.current.zoom + delta));
-  };
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !interactive) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const delta = Math.abs(e.deltaY) < 40
+        ? -e.deltaY * 0.0025
+        : e.deltaY > 0
+          ? -0.09
+          : 0.09;
+      orbitRef.current.zoom = Math.max(0.7, Math.min(1.75, orbitRef.current.zoom + delta));
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, [interactive]);
 
   return (
     <canvas
@@ -162,7 +172,6 @@ export const LiveCelestialCanvas: React.FC<LiveCelestialCanvasProps> = ({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
       onDoubleClick={handleDoubleClick}
-      onWheel={handleWheel}
       className={`block w-full h-full touch-none select-none ${
         interactive ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : ''
       } ${className}`}

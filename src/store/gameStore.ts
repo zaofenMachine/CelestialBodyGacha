@@ -114,13 +114,13 @@ function createInitialPersisted(): PersistedSave {
     pity: { ...INITIAL_PITY },
     cards: [],
     records: {},
-    tray: [
+    tray: mergeTray([
+      fictionalWelcomePack(),
       {
         ...trayPack('market_exoplanet', 3, 'starter'),
         label: { zh: '启程赠礼 · 系外凌星三连包', en: 'Welcome Gift · Transit 3-Pack' },
       },
-      fictionalWelcomePack(),
-    ],
+    ]),
     claimedMarketClaims: {},
     claimedMarketSlots: [],
     trophyCompletedTiers: {},
@@ -174,7 +174,7 @@ function restoreSave(parsed: Partial<PersistedSave> & { gmMode?: unknown }): Per
   const legacyStats: Partial<PersistedSave['stats']> & { hexagonUids?: unknown } = safeParsed.stats ?? {};
   const { hexagonUids: _oldUids, ...stats } = legacyStats;
   const cards = Array.isArray(safeParsed.cards) ? safeParsed.cards : [];
-  const grants = Array.isArray(safeParsed.tray) ? safeParsed.tray : [base.tray[0]];
+  const grants = Array.isArray(safeParsed.tray) ? safeParsed.tray : base.tray.filter(t => t.packId !== 'fictional_multiverse');
   const restored = {
     ...base, ...safeParsed, records, trophyCompletedTiers, cards,
     packEnergy: Number.isFinite(safeParsed.packEnergy) ? Math.min(MAX_PACK_ENERGY, Math.max(0, Math.floor(safeParsed.packEnergy!))) : base.packEnergy,
@@ -229,7 +229,7 @@ function loadPersisted(): PersistedSave {
     if (!parsed.stats?.exoticOceanUids || parsed.fictionalStarterGranted !== true ||
         'gmMode' in parsed || hadLegacyRarity ||
         parsed.tray?.length !== restored.tray.length ||
-        parsed.tray?.some(item => item.instanceId !== 'tray:' + item.packId || !item.quantity)) savePersisted(restored);
+        parsed.tray?.some((item, idx) => item.instanceId !== 'tray:' + item.packId || !item.quantity || restored.tray[idx]?.packId !== item.packId)) savePersisted(restored);
     return restored;
   } catch {
     return createInitialPersisted();

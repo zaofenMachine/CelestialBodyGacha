@@ -162,7 +162,7 @@ export const acgWorlds = [
     ...location(tx('索拉里斯星系', 'Solaris system'), tx('第三世界', 'Third world')),
     anomalies: [feature('retroact_rain', tx('溯洄雨', 'Retroact Rain'), tx('雨中显出过去事件的频率残影。', 'Rain reveals frequency traces of past events.'))],
     lore: tx('今州的巡尉在干地上听见了雨声。雨滴逆着重力升起时，远处海岸浮出旧日战场的轮廓，仪器把整段回忆记作一条波形。', 'A Jinzhou patrol hears rain on dry ground. As the drops rise, an old battlefield takes shape above the coast. The survey instrument records the entire memory as a waveform.'),
-    visualOverrides: { ...palette(0x5d7c88, 0x26405e, 0x37ffe7, 0x557eb9), ...waters(0x123f76, 0x319eb4, 0x577867), ...glow('biolum', 0x64f8e3), auroraColor: rgb(0x43f5ef), auroraIntensity: 0.93 },
+    visualOverrides: { ...palette(0x5d7c88, 0x26405e, 0x37ffe7, 0x557eb9), ...waters(0x123f76, 0x319eb4, 0x577867), ...glow('cities', 0x7ef7eb, 0.95), auroraColor: rgb(0x43f5ef), auroraIntensity: 0.93 },
   }),
   world({
     catalogId: 33, name: tx('新亚特拉 · 终焉月球', 'New Atra · Lunar Cocoon'), designation: 'Luna · 终焉之茧',

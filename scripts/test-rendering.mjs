@@ -116,8 +116,11 @@ try {
   const verifyDossier = async (root, mode) => {
     await painted(mode);
     const scroll = root.locator('.dossier-scroll');
-    for (const label of ['人类空降生存测算', '逃逸速度', '大气层与气体成分', '尺度透视对比', '演化推演预览']) {
+    for (const label of ['人类空降生存测算', '逃逸速度', '大气层与气体成分']) {
       assert.equal(await scroll.getByText(label, { exact: true }).count(), 1, label);
+    }
+    for (const hiddenLabel of ['尺度透视对比', '演化推演预览']) {
+      assert.equal(await scroll.getByText(hiddenLabel, { exact: true }).count(), 0, hiddenLabel);
     }
     assert.equal(await scroll.locator('canvas.touch-none.cursor-grab').count(), 1);
     assert.ok(await scroll.locator('canvas').evaluate(canvas => {
@@ -179,7 +182,9 @@ try {
   }
   await page.evaluate(() => { window.surveyNow = 773 * 300_000; });
   await button('观测台').click();
-  await page.getByRole('button', { name: /幻想星界典藏包/ }).click();
+  const ficTrayBtn = page.getByRole('button', { name: /幻想星界典藏包/ });
+  await ficTrayBtn.hover({ force: true });
+  await ficTrayBtn.click();
   await page.waitForFunction(() => document.querySelector('main img[src*="fictional_multiverse-220"]')?.naturalWidth === 220);
   await button('切换回常驻卡包').click();
   assert.equal(page.workers().length, 0);
@@ -198,7 +203,21 @@ try {
   const canvas = scroll.locator('canvas.touch-none');
   const box = await canvas.boundingBox();
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  // Hovering over the planet preview drives card 3D tilt & lower holo glare, and wheel zooms both ways without scrolling.
+  await page.mouse.move(box.x + 24, box.y + 24);
+  await page.waitForFunction(() => document.querySelector('main .card-3d-body.is-tilting') !== null);
+  const tilt = await page.evaluate(() => {
+    const el = document.querySelector('main .card-3d-body');
+    return { rx: el?.style.getPropertyValue('--rx'), ry: el?.style.getPropertyValue('--ry') };
+  });
+  assert.ok(tilt.rx && tilt.rx !== '0deg' && tilt.ry && tilt.ry !== '0deg', 'hovering over planet canvas must tilt the card');
   await page.mouse.move(x, y);
+  await page.mouse.wheel(0, -120);
+  await page.waitForFunction(() => window.renderProbe.pose.zoom > 1.05);
+  await page.mouse.wheel(0, 120);
+  await page.mouse.wheel(0, 120);
+  await page.waitForFunction(() => window.renderProbe.pose.zoom < 0.96);
+  assert.equal(await scroll.evaluate(el => el.scrollTop), 0, 'wheel zoom-out over planet canvas must not scroll the dossier');
   await page.mouse.down();
   await page.mouse.move(x + 104, y + 156, { steps: 5 });
   await page.waitForFunction(() => window.renderProbe.pose.pitch > Math.PI / 2);
@@ -207,11 +226,8 @@ try {
   await page.mouse.up();
   await canvas.dblclick();
   await page.waitForFunction(() => window.renderProbe.pose.yaw === 0.28 && window.renderProbe.pose.pitch === 0.26);
-  await scroll.getByRole('button', { name: '尺度透视对比' }).click();
-  assert.equal(await scroll.getByText('对数尺度标尺 (km)').count(), 1);
-  await scroll.getByRole('button', { name: '演化推演预览' }).click();
-  await scroll.getByRole('slider').press('End');
-  await scroll.getByRole('button', { name: '还原观测切片' }).click();
+  assert.equal(await scroll.getByRole('button', { name: '尺度透视对比' }).count(), 0);
+  assert.equal(await scroll.getByRole('button', { name: '演化推演预览' }).count(), 0);
   await scroll.evaluate(el => { el.scrollTop = 0; });
   await button('分享天体').click();
   const share = page.getByRole('dialog', { name: '分享天体' });
@@ -386,6 +402,13 @@ try {
   assert.equal((await save()).openedChests, beforeOpened + beforeChests);
   const afterTrayPacks = (await save()).tray.reduce((sum, item) => sum + item.quantity, 0);
   assert.equal(afterTrayPacks, beforeTrayPacks + beforeChests * 2);
+  // Verify specialty tray priority ordering: fictional -> life -> real come first left-to-right.
+  const trayIds = (await save()).tray.map(t => t.packId);
+  const rankOf = id => ['fictional_multiverse', 'goldilocks_habitable', 'solar_nostalgia', 'legendary_gravwave', 'compact_abyss', 'deep_rare',
+    'market_exoplanet', 'market_orion', 'market_local_group', 'market_ancient_giants', 'market_remnant', 'market_comet_swarm', 'deep_basic'].indexOf(id);
+  for (let i = 1; i < trayIds.length; i++) {
+    assert.ok(rankOf(trayIds[i - 1]) < rankOf(trayIds[i]), 'tray packs must be sorted by priority: ' + trayIds.join(','));
+  }
   await idleRenderer();
   await sharedRenderer();
   // Exercise the published share codes in production, including the real Canvas 2D path.
