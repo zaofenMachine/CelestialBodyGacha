@@ -33,7 +33,7 @@ export const legacyWorlds: readonly FictionalCatalogEntry[] = [
   {
     catalogId: 2, name: tx('三体星', 'Trisolaris'), designation: 'Trisolaris · Three-Sun System',
     workTitle: tx('《三体》', 'The Three-Body Problem'), mediumTag: novel, subtype: 'eyeball_planet', targetRarity: 'UR', prominenceRank: 1,
-    ...rocky(6500, 291), massKg: 6.3e24, rotationPeriodHours: 30, magneticFieldTesla: 4.2e-5,
+    ...rocky(6500, 291), luminositySolar: 5.639613907193505e-10, massKg: 6.3e24, rotationPeriodHours: 30, magneticFieldTesla: 4.2e-5,
     atmosphereAtm: 1.1, esi: 0.79, ageGyr: 4.9, totalLifespanGyr: 10,
     biosphere: life(6, tx('三体脱水文明', 'Trisolaran civilization'),
       tx('乱纪元中生物脱水休眠，恒纪元中成批浸泡复苏。', 'In Chaotic Eras living bodies dehydrate into storage. In Stable Eras they rehydrate together.'),
@@ -88,7 +88,9 @@ export const legacyWorlds: readonly FictionalCatalogEntry[] = [
   {
     catalogId: 5, name: tx('米勒星球', "Miller's Planet"), designation: 'Gargantua · Miller',
     workTitle: interstellar, mediumTag: film, subtype: 'ocean_world', targetRarity: 'SSR', prominenceRank: 1e14,
-    ...rocky(6880, 285), massKg: 9.08e24, rotationPeriodHours: 2.1, magneticFieldTesla: 2e-5, atmosphereAtm: 1, esi: 0.73, ageGyr: 3.1, totalLifespanGyr: 9,
+    // Preserve the published reference luminosity across JS engines that round T^4 differently.
+    ...rocky(6880, 285), luminositySolar: 5.813089641523202e-10,
+    massKg: 9.08e24, rotationPeriodHours: 2.1, magneticFieldTesla: 2e-5, atmosphereAtm: 1, esi: 0.73, ageGyr: 3.1, totalLifespanGyr: 9,
     biosphere: life(0, tx('潮汐浅海', 'Tidal shallows'), tx('着陆点仅有齐膝的水和碎片。', 'Knee-deep water and scattered wreckage cover the landing site.'), tx('无已知生物信号', 'No known biosignature')),
     atmosphereDetail: air(1, tx('潮墙卷起盐雾，能见度随浪峰骤降。', 'Salt spray blinds the landing site as a crest approaches.')),
     oceanDetail: sea(100, 0.001, 0.01, tx('全球浅水之上掠过约 1.2 千米高的潮汐巨浪。', 'Tidal waves roughly 1.2 km high sweep across the global shallows.')),
@@ -170,7 +172,8 @@ export const legacyWorlds: readonly FictionalCatalogEntry[] = [
   {
     catalogId: 10, name: tx('神圣泰拉', 'Holy Terra'), designation: 'Sol III · Segmentum Solar',
     workTitle: tx('《战锤 40K》', 'Warhammer 40,000'), mediumTag: tx('桌面游戏', 'Tabletop Game'), subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e5,
-    ...rocky(6371, 309), massKg: 5.972e24, rotationPeriodHours: 24, magneticFieldTesla: 3.1e-5, atmosphereAtm: 1.1, esi: 0.74, ageGyr: 4.56, totalLifespanGyr: 10,
+    ...rocky(6371, 309), luminositySolar: 6.888106153442365e-10,
+    massKg: 5.972e24, rotationPeriodHours: 24, magneticFieldTesla: 3.1e-5, atmosphereAtm: 1.1, esi: 0.74, ageGyr: 4.56, totalLifespanGyr: 10,
     biosphere: life(5, tx('巢都帝国', 'Imperial hive world'), tx('朝圣者与行政人员生活在一层层巢都内。', 'Pilgrims and administrators occupy stacked layers of hive city.'),
       tx('金色城市灯带', 'Golden belts of hive lights'), { hasCityLights: true }),
     atmosphereDetail: air(1.1, tx('尘烟与工业雾霾笼罩皇宫高墙。', 'Dust and industrial smog gather around the palace walls.'), { 'N₂': 77, 'O₂': 20, 'CO₂': 2, Ar: 1 }),
@@ -202,7 +205,7 @@ export const legacyWorlds: readonly FictionalCatalogEntry[] = [
   {
     catalogId: 12, name: tx('卡米诺', 'Kamino'), designation: 'Kamino · Wild Space',
     workTitle: starWars, mediumTag: film, subtype: 'ocean_world', targetRarity: 'SSR', prominenceRank: 1e19,
-    ...rocky(9850, 283), massKg: 1.18e25, rotationPeriodHours: 27, magneticFieldTesla: 3.8e-5, atmosphereAtm: 1.05, esi: 0.83, ageGyr: 4.1, totalLifespanGyr: 9,
+    ...rocky(9850, 283), luminositySolar: 1.1584276279421863e-9, massKg: 1.18e25, rotationPeriodHours: 27, magneticFieldTesla: 3.8e-5, atmosphereAtm: 1.05, esi: 0.83, ageGyr: 4.1, totalLifespanGyr: 9,
     biosphere: life(5, tx('高脚海城', 'Stilt-city cloners'), tx('卡米诺人把白色克隆实验室架在风暴浪尖之上。', 'Kaminoan cloners build white laboratories on pylons above the crests.'),
       tx('水上平台灯网', 'Lights on offshore platforms'), { hasCityLights: true }),
     atmosphereDetail: air(1.05, tx('雨云终年围拢，闪电照亮高脚城市。', 'Lightning in perpetual rain clouds illuminates cities on stilts.')),
@@ -250,7 +253,7 @@ export const legacyWorlds: readonly FictionalCatalogEntry[] = [
   {
     catalogId: 15, name: tx('盖里弗雷', 'Gallifrey'), designation: 'Gallifrey · Kasterborous',
     workTitle: tx('《神秘博士》', 'Doctor Who'), mediumTag: series, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e16,
-    ...rocky(7400, 281), massKg: 7.9e24, rotationPeriodHours: 29, magneticFieldTesla: 4.8e-5, atmosphereAtm: 1.03, esi: 0.82, ageGyr: 7, totalLifespanGyr: 12,
+    ...rocky(7400, 281), luminositySolar: 6.355349265272618e-10, massKg: 7.9e24, rotationPeriodHours: 29, magneticFieldTesla: 4.8e-5, atmosphereAtm: 1.03, esi: 0.82, ageGyr: 7, totalLifespanGyr: 12,
     biosphere: life(6, tx('时间领主文明', 'Time Lord civilization'), tx('银叶森林外，时间领主在玻璃穹顶下守护时空档案。', 'Beyond silver-leafed forests, Time Lords keep their temporal archives beneath the Citadel dome.'),
       tx('时间涡流与穹顶灯光', 'Time-vortex and citadel emissions'), { kardashev: 2.8, floraPalette: [0.73, 0.78, 0.82], hasCityLights: true }),
     atmosphereDetail: air(1.03, tx('落日把天空染成焦橙色，雪山反射红光。', 'Burnt-orange skies cast red light across snow-capped peaks.')),
@@ -326,7 +329,7 @@ export const legacyWorlds: readonly FictionalCatalogEntry[] = [
   {
     catalogId: 20, name: tx('致远星', 'Reach'), designation: 'Epsilon Eridani II',
     workTitle: tx('《光环》', 'Halo'), mediumTag: game, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e24, omitLongevityInScore: true,
-    ...rocky(7637, 284), massKg: 9.255e24, rotationPeriodHours: 27, magneticFieldTesla: 4.2e-5, atmosphereAtm: 1.02, esi: 0.86, ageGyr: 3.8, totalLifespanGyr: 6,
+    ...rocky(7637, 284), luminositySolar: 7.062681879309448e-10, massKg: 9.255e24, rotationPeriodHours: 27, magneticFieldTesla: 4.2e-5, atmosphereAtm: 1.02, esi: 0.86, ageGyr: 3.8, totalLifespanGyr: 6,
     biosphere: life(5, tx('要塞殖民地', 'Fortress colony'), tx('山地牧场与军港共存，殖民者在高地饲养莫阿鸟。', 'Mountain ranches and military ports share the highlands with native moa.'),
       tx('轨道船坞和地面灯火', 'Orbital yards and surface lights'), { hasCityLights: true }),
     atmosphereDetail: air(1.02, tx('宜居的氮氧空气沿着山谷形成云带。', 'Breathable nitrogen-oxygen air forms cloud bands along mountain valleys.')),

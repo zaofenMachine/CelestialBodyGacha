@@ -16,7 +16,7 @@ export const scifiWorlds = [
   world({
     catalogId: 93, name: tx('初代死星', 'Death Star I · DS-1'), designation: 'DS-1 · 帝国轨道战斗空间站',
     workTitle: wars, mediumTag: film, subtype: 'barren_rock', targetRarity: 'UR', prominenceRank: 1e1, omitLongevityInScore: true,
-    physics: { radiusKm: 60, massKg: 1.1e18, surfaceTempK: 254, ageGyr: 2e-8, totalLifespanGyr: 0.00001 }, peakPowerWatts: 2e32,
+    physics: { radiusKm: 60, massKg: 1.1e18, surfaceTempK: 254, luminositySolar: 2.7892540403579704e-14, ageGyr: 2e-8, totalLifespanGyr: 0.00001 }, peakPowerWatts: 2e32,
     biosphere: life(5, tx('帝国驻站人员', 'Imperial station crew'), tx('人工重力和密闭生态循环维持内部居住甲板。', 'Artificial gravity and sealed life-support loops sustain the inhabited decks.'), tx('赤道沟槽的舷窗与机库灯', 'Viewport and hangar lights in the equatorial trench')),
     atmosphereDetail: vacuum(tx('装甲外面是真空，机库的力场维持舱内气压。', 'Armor faces vacuum. Hangar fields retain pressurized air inside.')),
     oceanDetail: dry(tx('饮水与冷却液封存在装甲以内。', 'Potable water and coolant circulate inside the armor.')),
@@ -102,7 +102,7 @@ export const scifiWorlds = [
   world({
     catalogId: 100, name: tx('曼达洛', 'Mandalore'), designation: 'Mandalore · 桑达里穹城',
     workTitle: wars, mediumTag: series, subtype: 'desert_planet', targetRarity: 'SSR', prominenceRank: 1e17,
-    physics: { radiusKm: 4600, surfaceTempK: 299, gravityG: 0.96 },
+    physics: { radiusKm: 4600, surfaceTempK: 299, luminositySolar: 3.148118853421911e-10, gravityG: 0.96 },
     biosphere: life(5, tx('穹顶聚居地', 'Domed settlements'), tx('装甲之民把城市建在战争烧成玻璃的荒原上。', 'An armored people build sheltered cities on plains fused by war.'), tx('玻璃荒原上的几何穹顶', 'Geometric domes on glass wastes')),
     atmosphereDetail: air(0.94, tx('带电沙尘在苍白的荒原上滚动。', 'Charged grit blows across pale wastes.')),
     oceanDetail: dry(tx('裸露表面是玻璃化荒漠，矿井深处仍有地下水。', 'Vitrified desert covers the surface. Water survives far beneath it in the mines.')),
@@ -151,7 +151,7 @@ export const scifiWorlds = [
   world({
     catalogId: 104, name: tx('火星铸造世界', 'Mars · Mechanicus'), designation: 'Sol IV · 机械神教火星',
     workTitle: warhammer, mediumTag: tabletop, subtype: 'desert_planet', targetRarity: 'SSR', prominenceRank: 1e5,
-    physics: { radiusKm: 3389.5, massKg: 6.417e23, surfaceTempK: 265, rotationPeriodHours: 24.62 },
+    physics: { radiusKm: 3389.5, massKg: 6.417e23, surfaceTempK: 265, luminositySolar: 1.0546430033672511e-10, rotationPeriodHours: 24.62 },
     biosphere: life(5, tx('机械神教铸造厂', 'Mechanicus forge complexes'), tx('技术神甫与机仆在赤色铸造城中维护古老生产线。', 'Tech-priests and servitors maintain ancient production lines in the red forge cities.'), tx('赤道工业余热与铁之环', 'Equatorial waste heat and the Ring of Iron')),
     atmosphereDetail: air(0.18, tx('铁锈尘埃与工业废气遮蔽低空。', 'Ferric dust and industrial exhaust obscure the lower sky.'), { 'CO₂': 76, 'N₂': 20, 'SO₂': 4 }),
     oceanDetail: dry(tx('旧河谷被炉群和输料管线穿过。', 'Furnaces and feed lines cross ancient channels.')),
@@ -163,7 +163,7 @@ export const scifiWorlds = [
   world({
     catalogId: 105, name: tx('马库拉格', 'Macragge'), designation: 'Ultramar · 五百世界之都',
     workTitle: warhammer, mediumTag: tabletop, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e18,
-    physics: { radiusKm: 6430, surfaceTempK: 278 },
+    physics: { radiusKm: 6430, surfaceTempK: 278, luminositySolar: 4.596760038007529e-10 },
     biosphere: life(5, tx('极限战士家园', 'Ultramarines homeworld'), tx('极地要塞和高山区保护着秩序井然的城邦。', 'Polar fortresses and high mountains guard orderly city-states.'), tx('雪岭堡垒与沿岸城市', 'Snowbound fortresses and coastal cities')),
     atmosphereDetail: air(1, tx('冷风顺着山系向蓝海下沉。', 'Cold air drains down the ranges toward blue seas.')),
     oceanDetail: sea(48, 2.8, 7.2, tx('深蓝海盆嵌在雪山和堡垒之间。', 'Deep blue seas lie between snowy mountains and fortresses.')),
@@ -175,7 +175,7 @@ export const scifiWorlds = [
   world({
     catalogId: 106, name: tx('芬里斯', 'Fenris'), designation: 'Fenris · 太空野狼母星',
     workTitle: warhammer, mediumTag: tabletop, subtype: 'ice_moon', targetRarity: 'SSR', prominenceRank: 1e17,
-    physics: { radiusKm: 5920, surfaceTempK: 246, gravityG: 0.97 },
+    physics: { radiusKm: 5920, surfaceTempK: 246, luminositySolar: 2.389101194649833e-10, gravityG: 0.97 },
     biosphere: life(4, tx('冰海部落', 'Ice-sea clans'), tx('部落随冰海和火山岛迁徙，芬里斯巨狼活动在陆地上。', 'Clans follow the changing ice and volcanic islands. Fenrisian wolves range ashore.'), tx('季节营地与掠食兽足迹', 'Seasonal camps and predator tracks')),
     atmosphereDetail: air(1, tx('冰风和火山蒸汽随极端季节交替。', 'Ice winds alternate with volcanic steam through extreme seasons.')),
     oceanDetail: sea(77, 3, 8, tx('冰海破裂时，火山岛从沸腾的海面升起。', 'Volcanic islands emerge through boiling water as the frozen seas break up.')),
@@ -252,7 +252,7 @@ export const scifiWorlds = [
   world({
     catalogId: 112, name: tx('杰迪主星', 'Giedi Prime'), designation: 'Giedi Prime · 哈克南工业世界',
     workTitle: tx('《沙丘》', 'Dune'), mediumTag: film, subtype: 'barren_rock', targetRarity: 'SSR', prominenceRank: 1e17,
-    physics: { radiusKm: 6040, surfaceTempK: 298 },
+    physics: { radiusKm: 6040, surfaceTempK: 298, luminositySolar: 5.355371920457905e-10 },
     biosphere: life(5, tx('哈克南工业巢城', 'Harkonnen industrial cities'), tx('工业区和竞技场支配城市，地表生态受到重污染。', 'Industry and arenas dominate the cities above heavily polluted ground.'), tx('烟塔、黑色看台与炉热', 'Chimneys, black terraces and furnace heat')),
     atmosphereDetail: air(1.12, tx('工业灰霾在黑日照明下只留下明暗层次。', 'Industrial haze resolves into stark values beneath the black sun.')),
     oceanDetail: dry(tx('工业排水汇入封闭的沉淀池。', 'Industrial runoff collects in settling basins.')),

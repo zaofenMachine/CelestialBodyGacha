@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Maximize2, Sparkles, ZoomIn, ZoomOut } from 'lucide-react';
 import type { CelestialBody } from '../types/celestial';
 import { RARITY_COLORS, UI_STRINGS, formatTemp, pickText } from '../i18n';
@@ -15,22 +15,37 @@ const MAX_LOG_T = Math.log10(50000);
 const MIN_LOG_L = -5;
 const MAX_LOG_L = 7;
 
-const SVG_W = 860;
-const SVG_H = 540;
-const PAD = { top: 34, right: 34, bottom: 54, left: 68 };
-const PLOT_W = SVG_W - PAD.left - PAD.right;
-const PLOT_H = SVG_H - PAD.top - PAD.bottom;
-
-function tempToX(tempK: number): number {
-  const lt = Math.log10(Math.max(2000, Math.min(50000, tempK)));
-  const norm = (MAX_LOG_T - lt) / (MAX_LOG_T - MIN_LOG_T);
-  return PAD.left + norm * PLOT_W;
+function chartLayout(width: number, height: number, left: number) {
+  const pad = { top: 34, right: 24, bottom: 48, left };
+  const plotWidth = width - pad.left - pad.right;
+  const plotHeight = height - pad.top - pad.bottom;
+  return {
+    width, height, pad, plotWidth, plotHeight,
+    tempToX(tempK: number) {
+      const lt = Math.log10(Math.max(2000, Math.min(50000, tempK)));
+      return pad.left + (MAX_LOG_T - lt) / (MAX_LOG_T - MIN_LOG_T) * plotWidth;
+    },
+    lumToY(lumSolar: number) {
+      const ll = Math.log10(Math.max(1e-5, Math.min(1e7, lumSolar)));
+      return pad.top + (MAX_LOG_L - ll) / (MAX_LOG_L - MIN_LOG_L) * plotHeight;
+    },
+  };
 }
+const desktopChart = chartLayout(860, 540, 68);
+const mobileChart = chartLayout(365, 300, 46);
+const mobileQuery = '(max-width: 639px)';
+const INITIAL_VIEW = { zoom: 1, panX: 0, panY: 0 };
+const clampZoom = (value: number) => Math.max(1, Math.min(3.2, value));
+const TAP_SLOP_PX = 5;
 
-function lumToY(lumSolar: number): number {
-  const ll = Math.log10(Math.max(1e-5, Math.min(1e7, lumSolar)));
-  const norm = (ll - MIN_LOG_L) / (MAX_LOG_L - MIN_LOG_L);
-  return PAD.top + (1 - norm) * PLOT_H;
+type ScreenPoint = { clientX: number; clientY: number };
+
+function gestureAt(first: ScreenPoint, second = first) {
+  return {
+    x: (first.clientX + second.clientX) / 2,
+    y: (first.clientY + second.clientY) / 2,
+    span: Math.hypot(second.clientX - first.clientX, second.clientY - first.clientY),
+  };
 }
 
 const TEMP_TICKS = [40000, 20000, 10000, 6000, 3500, 2200];
@@ -47,37 +62,251 @@ const SPECTRAL_HEADER = [
 
 export const HRDiagram: React.FC = () => {
   const { language: lang, cards, reconstructBody, openCardDetail } = useGameStore();
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [dragging, setDragging] = useState(false);
-  const [dragOrigin, setDragOrigin] = useState({ x: 0, y: 0 });
-  const [hovered, setHovered] = useState<{ body: CelestialBody; x: number; y: number } | null>(null);
+  const [layout, setLayout] = useState(() => window.matchMedia(mobileQuery).matches ? mobileChart : desktopChart);
+  const { width: SVG_W, height: SVG_H, pad: PAD, plotWidth: PLOT_W, plotHeight: PLOT_H, tempToX, lumToY } = layout;
+  const compact = layout === mobileChart;
+  const svgRef = useRef<SVGSVGElement>(null);
+  const suppressStarClick = useRef(false);
+  const [view, setView] = useState(INITIAL_VIEW);
+  const { zoom, panX, panY } = view;
+  const [hovered, setHovered] = useState<CelestialBody | null>(null);
 
   const stars = useMemo(() => {
     return cards
       .filter((c) => c.category === 'star')
-      .map((c) => reconstructBody(c));
+      .map(card => {
+        const body = reconstructBody(card);
+        const rgb = blackbodyRgb(body.physics.surfaceTempK).map(channel => Math.round(channel * 255));
+        return { body, source: card.source, color: `rgb(${rgb.join(',')})` };
+      });
   }, [cards, reconstructBody]);
 
-  const realStarsCount = useMemo(() => stars.filter((s) => s.isReal).length, [stars]);
+  const realStarsCount = useMemo(() => stars.filter(s => s.body.isReal).length, [stars]);
 
-  const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
-    if ((e.target as Element).closest('[data-star-point]')) return;
-    setDragging(true);
-    setDragOrigin({ x: e.clientX - pan.x, y: e.clientY - pan.y });
-  };
+  useEffect(() => {
+    const media = window.matchMedia(mobileQuery);
+    const resize = () => {
+      setLayout(media.matches ? mobileChart : desktopChart);
+      setView(INITIAL_VIEW);
+    };
+    media.addListener(resize); // Safari 12 MediaQueryList uses addListener.
+    return () => media.removeListener(resize);
+  }, []);
 
-  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (!dragging) return;
-    setPan({ x: e.clientX - dragOrigin.x, y: e.clientY - dragOrigin.y });
-  };
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const contacts = new Map<number, ScreenPoint>();
+    let previous: ReturnType<typeof gestureAt> | null = null;
 
-  const handlePointerUp = () => setDragging(false);
+    const updateGesture = (phase: 'move' | 'rebase') => {
+      const [first, second] = contacts.values();
+      const before = previous;
+      if (!first) {
+        previous = null;
+        return;
+      }
+      if (!before) suppressStarClick.current = false;
+      if (second) suppressStarClick.current = true;
+      const next = gestureAt(first, second);
+      if (phase === 'rebase' || !before) {
+        previous = next;
+        return;
+      }
+      if (!suppressStarClick.current && Math.hypot(next.x - before.x, next.y - before.y) < TAP_SLOP_PX) return;
+      suppressStarClick.current = true;
+      previous = next;
+
+      // The SVG uses xMidYMid meet, so portrait phones have space above and below the plot.
+      const rect = svg.getBoundingClientRect();
+      const scale = Math.min(rect.width / SVG_W, rect.height / SVG_H);
+      if (!scale) return;
+      const anchorX = (before.x - rect.left - rect.width / 2) / scale;
+      const anchorY = (before.y - rect.top - rect.height / 2) / scale;
+      const dx = (next.x - before.x) / scale;
+      const dy = (next.y - before.y) / scale;
+      const ratio = before.span > 1 && next.span > 1 ? next.span / before.span : 1;
+      setView(current => {
+        const zoom = clampZoom(current.zoom * ratio);
+        const factor = zoom / current.zoom;
+        // Keep the chart position under the old midpoint beneath the moving fingers.
+        return {
+          zoom,
+          panX: anchorX + dx + (current.panX - anchorX) * factor,
+          panY: anchorY + dy + (current.panY - anchorY) * factor,
+        };
+      });
+    };
+
+    if (typeof window.PointerEvent === 'function') {
+      const down = (e: PointerEvent) => {
+        if (e.button !== 0) return;
+        contacts.set(e.pointerId, e);
+        updateGesture('rebase');
+        // Capture on the original target so a tap on a star still clicks that star.
+        try {
+          (e.target as Element).setPointerCapture(e.pointerId);
+        } catch {
+          // The window listeners keep tracking in WebViews that cannot capture this target.
+        }
+      };
+      const move = (e: PointerEvent) => {
+        if (!contacts.has(e.pointerId)) return;
+        contacts.set(e.pointerId, e);
+        updateGesture('move');
+      };
+      const end = (e: PointerEvent) => {
+        if (contacts.delete(e.pointerId)) updateGesture('rebase');
+      };
+      const reset = () => {
+        contacts.clear();
+        previous = null;
+      };
+      svg.addEventListener('pointerdown', down);
+      window.addEventListener('pointermove', move, true);
+      window.addEventListener('pointerup', end, true);
+      window.addEventListener('pointercancel', end, true);
+      svg.addEventListener('lostpointercapture', end);
+      window.addEventListener('blur', reset);
+      return () => {
+        svg.removeEventListener('pointerdown', down);
+        window.removeEventListener('pointermove', move, true);
+        window.removeEventListener('pointerup', end, true);
+        window.removeEventListener('pointercancel', end, true);
+        svg.removeEventListener('lostpointercapture', end);
+        window.removeEventListener('blur', reset);
+      };
+    }
+
+    // Safari 12 dispatches mouse and touch events without Pointer Events.
+    const mouseId = -1;
+    const mouseDown = (e: MouseEvent) => {
+      if (e.button !== 0 || contacts.size) return;
+      contacts.set(mouseId, e);
+      updateGesture('rebase');
+    };
+    const mouseMove = (e: MouseEvent) => {
+      if (!contacts.has(mouseId)) return;
+      contacts.set(mouseId, e);
+      updateGesture('move');
+    };
+    const mouseUp = () => {
+      if (contacts.delete(mouseId)) updateGesture('rebase');
+    };
+    svg.addEventListener('mousedown', mouseDown);
+    window.addEventListener('mousemove', mouseMove, true);
+    window.addEventListener('mouseup', mouseUp, true);
+    window.addEventListener('blur', mouseUp);
+    const touch = (e: TouchEvent) => {
+      contacts.clear();
+      for (const t of Array.from(e.touches)) {
+        if (svg.contains(t.target as Node)) contacts.set(t.identifier, t);
+      }
+      updateGesture(e.type === 'touchmove' ? 'move' : 'rebase');
+      if (suppressStarClick.current && e.cancelable) e.preventDefault();
+    };
+    const events = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
+    for (const type of events) svg.addEventListener(type, touch, { passive: false });
+    return () => {
+      svg.removeEventListener('mousedown', mouseDown);
+      window.removeEventListener('mousemove', mouseMove, true);
+      window.removeEventListener('mouseup', mouseUp, true);
+      window.removeEventListener('blur', mouseUp);
+      for (const type of events) svg.removeEventListener(type, touch);
+    };
+  }, [SVG_W, SVG_H]);
+
+  const stepZoom = (factor: number) => setView(current => ({
+    ...current, zoom: clampZoom(Number((current.zoom * factor).toFixed(2))),
+  }));
 
   const vbW = SVG_W / zoom;
   const vbH = SVG_H / zoom;
-  const vbX = (SVG_W - vbW) / 2 - pan.x / zoom;
-  const vbY = (SVG_H - vbH) / 2 - pan.y / zoom;
+  const vbX = (SVG_W - vbW) / 2 - panX / zoom;
+  const vbY = (SVG_H - vbH) / 2 - panY / zoom;
+
+  const starPoints = useMemo(() => stars.map(({ body: star, source, color: starColor }) => {
+    const x = tempToX(star.physics.surfaceTempK);
+    const y = lumToY(star.physics.luminositySolar);
+    const isHovered = hovered?.uid === star.uid;
+    const inspect = () => {
+      audioSynth.playHoverTick();
+      openCardDetail(star, source);
+    };
+
+    return (
+      <g
+        key={star.uid}
+        data-star-point="true"
+        role="button"
+        tabIndex={0}
+        aria-label={pickText(star.name, lang)}
+        onMouseEnter={() => setHovered(star)}
+        onMouseLeave={() => setHovered(null)}
+        onKeyDown={e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            inspect();
+          }
+        }}
+        onTouchEnd={e => {
+          // A WebView can omit the compatibility click immediately after a pan.
+          // Cancel it when present so one tap opens the dossier exactly once.
+          if (e.cancelable) e.preventDefault();
+          if (e.touches.length || suppressStarClick.current) return;
+          suppressStarClick.current = true;
+          inspect();
+        }}
+        onClick={(e) => {
+          if (suppressStarClick.current && e.detail > 0) return;
+          inspect();
+        }}
+        className="cursor-pointer"
+      >
+        {/* Glow halo */}
+        <circle
+          cx={x}
+          cy={y}
+          r={(star.isReal ? 11 : 7) / Math.sqrt(zoom)}
+          fill={starColor}
+          opacity={isHovered ? 0.45 : star.isReal ? 0.28 : 0.16}
+        />
+        {/* Real Star diamond marker */}
+        {star.isReal && (
+          <rect
+            x={x - 5 / Math.sqrt(zoom)}
+            y={y - 5 / Math.sqrt(zoom)}
+            width={10 / Math.sqrt(zoom)}
+            height={10 / Math.sqrt(zoom)}
+            transform={`rotate(45 ${x} ${y})`}
+            fill="none"
+            stroke="#fbbf24"
+            strokeWidth={1.3 / Math.sqrt(zoom)}
+          />
+        )}
+        {/* Star core */}
+        <circle
+          cx={x}
+          cy={y}
+          r={(isHovered ? 5.6 : star.isReal ? 4.3 : 3.2) / Math.sqrt(zoom)}
+          fill={starColor}
+          stroke="#ffffff"
+          strokeWidth={(isHovered ? 1.5 : 0.7) / Math.sqrt(zoom)}
+        />
+        {/* Label for real stars */}
+        {star.isReal && (
+          <text
+            x={x + 8 / Math.sqrt(zoom)}
+            y={y - 6 / Math.sqrt(zoom)}
+            className="fill-amber-200 font-semibold pointer-events-none"
+            style={{ fontSize: `${10 / Math.sqrt(zoom)}px` }}
+          >
+            {pickText(star.name, lang)}
+          </text>
+        )}
+      </g>
+    );
+  }), [stars, zoom, hovered, lang, openCardDetail, tempToX, lumToY]);
 
   return (
     <div className="w-full max-w-6xl mx-auto px-3 sm:px-6 pt-3 pb-28 space-y-4">
@@ -91,8 +320,8 @@ export const HRDiagram: React.FC = () => {
           </h2>
           <p className="text-xs text-slate-400 mt-1">
             {lang === 'zh'
-              ? `标准天文对数坐标（表面温度 50,000K → 2,000K · 光度 10⁻⁵ ~ 10⁷ L☉）· 实星点亮 ${realStarsCount} 颗 · 点击星点打开实时卡片`
-              : `Logarithmic Teff (50,000K → 2,000K) vs Luminosity (10⁻⁵–10⁷ L☉) · ${realStarsCount} real stars · Click any star to inspect`}
+              ? `标准天文对数坐标（表面温度 50,000K → 2,000K · 光度 10⁻⁵ ~ 10⁷ L☉）· 实星点亮 ${realStarsCount} 颗 · 单指拖动，双指缩放，轻点星点查看卡片`
+              : `Logarithmic Teff (50,000K → 2,000K) vs Luminosity (10⁻⁵–10⁷ L☉) · ${realStarsCount} real stars · Drag to pan, pinch to zoom, tap a star to inspect`}
           </p>
         </div>
 
@@ -100,26 +329,23 @@ export const HRDiagram: React.FC = () => {
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => setZoom((z) => Math.min(3.2, Number((z * 1.25).toFixed(2))))}
+            onClick={() => stepZoom(1.25)}
             className="p-2 rounded-xl bg-slate-900/80 border border-white/12 text-slate-200 hover:text-white cursor-pointer"
-            title="Zoom in"
+            title={lang === 'zh' ? '放大' : 'Zoom in'}
           >
             <ZoomIn className="w-4 h-4" />
           </button>
           <button
             type="button"
-            onClick={() => setZoom((z) => Math.max(1, Number((z / 1.25).toFixed(2))))}
+            onClick={() => stepZoom(0.8)}
             className="p-2 rounded-xl bg-slate-900/80 border border-white/12 text-slate-200 hover:text-white cursor-pointer"
-            title="Zoom out"
+            title={lang === 'zh' ? '缩小' : 'Zoom out'}
           >
             <ZoomOut className="w-4 h-4" />
           </button>
           <button
             type="button"
-            onClick={() => {
-              setZoom(1);
-              setPan({ x: 0, y: 0 });
-            }}
+            onClick={() => setView(INITIAL_VIEW)}
             className="px-2.5 py-2 rounded-xl bg-slate-900/80 border border-white/12 text-xs text-slate-200 hover:text-white flex items-center gap-1 cursor-pointer"
           >
             <Maximize2 className="w-3.5 h-3.5" />
@@ -129,19 +355,14 @@ export const HRDiagram: React.FC = () => {
       </div>
 
       {/* Interactive SVG Chart */}
-      <div className="glass-panel rounded-2xl p-2 sm:p-4 relative overflow-hidden">
+      <div className="glass-panel rounded-2xl p-2 sm:p-4 relative overflow-hidden touch-none">
         <svg
+          ref={svgRef}
+          width={SVG_W}
+          height={SVG_H}
           viewBox={`${vbX} ${vbY} ${vbW} ${vbH}`}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerLeave={() => {
-            setDragging(false);
-            setHovered(null);
-          }}
-          className={`w-full h-[380px] sm:h-[520px] select-none ${
-            dragging ? 'cursor-grabbing' : 'cursor-grab'
-          }`}
+          onPointerLeave={() => setHovered(null)}
+          className="block w-full h-auto sm:h-[520px] touch-none select-none cursor-grab active:cursor-grabbing"
         >
           <defs>
             <linearGradient id="mainSeqBand" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -190,7 +411,7 @@ export const HRDiagram: React.FC = () => {
                   className="font-mono-sci fill-slate-400"
                   style={{ fontSize: '10px' }}
                 >
-                  {t.toLocaleString()}K
+                  {compact ? `${t / 1000}k` : `${t.toLocaleString()}K`}
                 </text>
               </g>
             );
@@ -240,8 +461,8 @@ export const HRDiagram: React.FC = () => {
           <ellipse
             cx={tempToX(7200)}
             cy={lumToY(2e5)}
-            rx={270}
-            ry={54}
+            rx={PLOT_W * 0.35}
+            ry={PLOT_H * 0.12}
             fill="url(#superGiantBand)"
             stroke="rgba(251, 146, 60, 0.2)"
             strokeDasharray="4,4"
@@ -260,8 +481,8 @@ export const HRDiagram: React.FC = () => {
           <ellipse
             cx={tempToX(4200)}
             cy={lumToY(300)}
-            rx={108}
-            ry={48}
+            rx={PLOT_W * 0.14}
+            ry={PLOT_H * 0.105}
             transform={`rotate(-14 ${tempToX(4200)} ${lumToY(300)})`}
             fill="rgba(248, 113, 113, 0.1)"
             stroke="rgba(248, 113, 113, 0.25)"
@@ -282,7 +503,7 @@ export const HRDiagram: React.FC = () => {
             d={`M ${tempToX(42000)} ${lumToY(5e5)} Q ${tempToX(9500)} ${lumToY(45)} ${tempToX(2600)} ${lumToY(2e-4)}`}
             fill="none"
             stroke="url(#mainSeqBand)"
-            strokeWidth={46}
+            strokeWidth={PLOT_H * 0.1}
             strokeLinecap="round"
           />
           <text
@@ -300,8 +521,8 @@ export const HRDiagram: React.FC = () => {
           <ellipse
             cx={tempToX(14500)}
             cy={lumToY(5e-3)}
-            rx={130}
-            ry={38}
+            rx={PLOT_W * 0.17}
+            ry={PLOT_H * 0.084}
             transform={`rotate(18 ${tempToX(14500)} ${lumToY(5e-3)})`}
             fill="url(#whiteDwarfBand)"
             stroke="rgba(125, 211, 252, 0.25)"
@@ -354,69 +575,7 @@ export const HRDiagram: React.FC = () => {
           </text>
 
           {/* Plotted Observed Stars */}
-          {stars.map((star) => {
-            const x = tempToX(star.physics.surfaceTempK);
-            const y = lumToY(star.physics.luminositySolar);
-            const [r, g, b] = blackbodyRgb(star.physics.surfaceTempK);
-            const starColor = `rgb(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)})`;
-            const isHovered = hovered?.body.uid === star.uid;
-
-            return (
-              <g
-                key={star.uid}
-                data-star-point="true"
-                onMouseEnter={() => setHovered({ body: star, x, y })}
-                onMouseLeave={() => setHovered(null)}
-                onClick={() => {
-                  audioSynth.playHoverTick();
-                  openCardDetail(star, 'pack');
-                }}
-                className="cursor-pointer"
-              >
-                {/* Glow halo */}
-                <circle
-                  cx={x}
-                  cy={y}
-                  r={(star.isReal ? 11 : 7) / Math.sqrt(zoom)}
-                  fill={starColor}
-                  opacity={isHovered ? 0.45 : star.isReal ? 0.28 : 0.16}
-                />
-                {/* Real Star diamond marker */}
-                {star.isReal && (
-                  <rect
-                    x={x - 5 / Math.sqrt(zoom)}
-                    y={y - 5 / Math.sqrt(zoom)}
-                    width={10 / Math.sqrt(zoom)}
-                    height={10 / Math.sqrt(zoom)}
-                    transform={`rotate(45 ${x} ${y})`}
-                    fill="none"
-                    stroke="#fbbf24"
-                    strokeWidth={1.3 / Math.sqrt(zoom)}
-                  />
-                )}
-                {/* Star core */}
-                <circle
-                  cx={x}
-                  cy={y}
-                  r={(isHovered ? 5.6 : star.isReal ? 4.3 : 3.2) / Math.sqrt(zoom)}
-                  fill={starColor}
-                  stroke="#ffffff"
-                  strokeWidth={(isHovered ? 1.5 : 0.7) / Math.sqrt(zoom)}
-                />
-                {/* Label for real stars */}
-                {star.isReal && (
-                  <text
-                    x={x + 8 / Math.sqrt(zoom)}
-                    y={y - 6 / Math.sqrt(zoom)}
-                    className="fill-amber-200 font-semibold pointer-events-none"
-                    style={{ fontSize: `${10 / Math.sqrt(zoom)}px` }}
-                  >
-                    {pickText(star.name, lang)}
-                  </text>
-                )}
-              </g>
-            );
-          })}
+          {starPoints}
         </svg>
 
         {/* Empty state prompt overlay */}
@@ -438,24 +597,24 @@ export const HRDiagram: React.FC = () => {
           <div className="pointer-events-none absolute top-4 right-4 z-20 glass-panel rounded-xl p-3 w-56 space-y-1 border border-amber-300/40">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-white truncate">
-                {pickText(hovered.body.name, lang)}
+                {pickText(hovered.name, lang)}
               </span>
               <span
                 className="font-mono-sci text-[10px] font-bold px-1.5 py-0.5 rounded bg-black/50"
-                style={{ color: RARITY_COLORS[hovered.body.rarity].hex }}
+                style={{ color: RARITY_COLORS[hovered.rarity].hex }}
               >
-                {hovered.body.rarity}
+                {hovered.rarity}
               </span>
             </div>
             <div className="text-[11px] text-slate-300">
-              {pickText(SUBTYPE_MAP[hovered.body.subtype].name, lang)}
-              {hovered.body.physics.spectralClass ? ` · ${hovered.body.physics.spectralClass}` : ''}
+              {pickText(SUBTYPE_MAP[hovered.subtype].name, lang)}
+              {hovered.physics.spectralClass ? ` · ${hovered.physics.spectralClass}` : ''}
             </div>
             <div className="font-mono-sci text-[10px] text-amber-200">
-              Teff: {formatTemp(hovered.body.physics.surfaceTempK)}
+              Teff: {formatTemp(hovered.physics.surfaceTempK)}
             </div>
             <div className="font-mono-sci text-[10px] text-sky-200">
-              Lum: {hovered.body.physics.luminositySolar.toExponential(2)} L☉
+              Lum: {hovered.physics.luminositySolar.toExponential(2)} L☉
             </div>
           </div>
         )}

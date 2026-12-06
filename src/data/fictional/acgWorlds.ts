@@ -19,7 +19,7 @@ export const acgWorlds = [
   world({
     catalogId: 21, name: tx('塔卫二', 'Talos-II'), designation: 'Talos II · 塔罗斯第二卫星',
     workTitle: tx('《明日方舟：终末地》', 'Arknights: Endfield'), mediumTag: gacha, subtype: 'temperate_terrestrial', targetRarity: 'UR', prominenceRank: 1,
-    physics: { radiusKm: 5120, surfaceTempK: 281, gravityG: 0.89, ageGyr: 4.2, totalLifespanGyr: 10 },
+    physics: { radiusKm: 5120, surfaceTempK: 281, luminositySolar: 3.0423971471797385e-10, gravityG: 0.89, ageGyr: 4.2, totalLifespanGyr: 10 },
     biosphere: life(5, tx('文明环带拓荒者', 'Civilization Band pioneers'), tx('据点沿工业线路扩建，环带以外的荒野有天使出没。', 'Settlements grow along supply lines. Aggeloi range across the wilderness beyond the Civilization Band.'), tx('中继塔、工厂余热与北方林线', 'Relay towers, factory heat and boreal timberlines'), { hasCityLights: true }),
     atmosphereDetail: air(0.98, tx('谷地的氮氧空气可以呼吸，山口卷起源石粉尘。', 'Breathable nitrogen and oxygen fill the valleys. Gusts lift Originium dust in the passes.')),
     oceanDetail: sea(46, 2.1, 6.4, tx('深青色寒海切入岩岸，内陆河谷为聚落供水。', 'Cold teal seas cut into rocky shores. Settlements draw fresh water from inland valleys.')),
@@ -45,7 +45,7 @@ export const acgWorlds = [
   world({
     catalogId: 23, name: tx('雅利洛-VI', 'Jarilo-VI'), designation: 'Jarilo VI · 贝洛伯格',
     workTitle: rail, mediumTag: gacha, subtype: 'ice_moon', targetRarity: 'SSR', prominenceRank: 1e4,
-    physics: { radiusKm: 5900, surfaceTempK: 199, gravityG: 0.93 },
+    physics: { radiusKm: 5900, surfaceTempK: 199, luminositySolar: 1.0161715519300557e-10, gravityG: 0.93 },
     biosphere: life(5, tx('贝洛伯格避寒城', 'Belobog refuge'), tx('地髓炉维持城区热量，矿区和地表由升降机相连。', 'Geomarrow furnaces heat the city. Lifts connect the mines with the surface.'), tx('雪原中孤立的暖区', 'An isolated heat island in the snow'), { hasCityLights: true }),
     atmosphereDetail: air(0.97, tx('暴风卷着冰晶穿过城墙外的雪原。', 'Blizzards sweep ice crystals over the plains outside the walls.')),
     oceanDetail: dry(tx('寒潮封冻了地表水系。', 'The Eternal Freeze has sealed the surface waters in ice.')),
@@ -58,7 +58,7 @@ export const acgWorlds = [
   world({
     catalogId: 24, name: tx('匹诺康尼', 'Penacony'), designation: 'Asdana · 盛会之星',
     workTitle: rail, mediumTag: gacha, subtype: 'temperate_terrestrial', targetRarity: 'UR', prominenceRank: 1,
-    physics: { radiusKm: 6800, surfaceTempK: 294, totalLifespanGyr: 9 },
+    physics: { radiusKm: 6800, surfaceTempK: 294, luminositySolar: 6.430694091502158e-10, totalLifespanGyr: 9 },
     biosphere: life(5, tx('共梦住民', 'Shared dreamers'), tx('宾客借入梦池进入忆质构筑的街区，家族维护共同梦境。', 'Guests enter memoria-built districts through dreampools. The Family tends the shared Dreamscape.'), tx('同步梦境与庆典灯海', 'Synchronized dreams and festival lights'), { hasCityLights: true }),
     atmosphereDetail: air(1, tx('旅馆调节客房空气，梦境中的天空则由忆质塑形。', 'The hotel conditions its air. Memoria gives the dream sky its shape.')),
     oceanDetail: dry(tx('入梦池连接忆域，池面映出黄金的时刻。', 'Dreampools open onto the Memory Zone and reflect the Golden Hour.')),
@@ -71,7 +71,7 @@ export const acgWorlds = [
   world({
     catalogId: 25, name: tx('仙舟「罗浮」', 'The Xianzhou Luofu'), designation: 'Xianzhou Alliance · 罗浮仙舟',
     workTitle: rail, mediumTag: gacha, subtype: 'ocean_world', targetRarity: 'SSR', prominenceRank: 1,
-    physics: { radiusKm: 1700, massKg: 1.2e19, surfaceTempK: 291, ageGyr: 0.000008, totalLifespanGyr: 0.001 },
+    physics: { radiusKm: 1700, massKg: 1.2e19, surfaceTempK: 291, luminositySolar: 3.857629394506327e-11, ageGyr: 0.000008, totalLifespanGyr: 0.001 },
     biosphere: life(5, tx('洞天港市', 'Delve port cities'), tx('长生种在洞天内营建港口，建木的枝根仍穿过鳞渊境。', 'Long-life species maintain ports inside delves. Roots of the Ambrosial Arbor still penetrate Scalegorge Waterscape.'), tx('建木根网与星槎航迹', 'Arbor roots and starskiff wakes'), { hasCityLights: true }),
     atmosphereDetail: air(1, tx('各洞天独立维持风雨和可呼吸空气。', 'Individual delves maintain their own breathable air and weather.')),
     oceanDetail: sea(57, 0.8, 4.1, tx('鳞渊境的水域与星槎穿行的碧色云海分属不同的洞天。', 'Scalegorge waters and the jade cloud seas crossed by starskiffs occupy separate delves.')),
@@ -119,7 +119,7 @@ export const acgWorlds = [
   world({
     catalogId: 29, name: tx('黑塔空间站', 'Herta Space Station'), designation: 'HSS · 湛蓝星轨道',
     workTitle: rail, mediumTag: gacha, subtype: 'barren_rock', targetRarity: 'SSR', prominenceRank: 1e8,
-    physics: { radiusKm: 8, surfaceTempK: 245, massKg: 2e14, ageGyr: 1e-7, totalLifespanGyr: 1e-5 },
+    physics: { radiusKm: 8, surfaceTempK: 245, luminositySolar: 4.2923488905857234e-16, massKg: 2e14, ageGyr: 1e-7, totalLifespanGyr: 1e-5 },
     biosphere: life(5, tx('科员栖居舱', 'Researcher habitats'), tx('主控舱段维持科员生活，收容舱另有独立门禁。', 'The Master Control Zone supports the crew. Storage areas have independent access controls.'), tx('生命维持排热和蓝紫色舷窗', 'Life-support heat and violet-blue ports'), { hasCityLights: true }),
     atmosphereDetail: vacuum(tx('外部为真空，科员呼吸舱内循环空气。', 'The exterior is in vacuum. Crew breathe recirculated cabin air.')),
     oceanDetail: dry(tx('冷却水和饮用水留在分隔的管道中。', 'Coolant water and drinking water occupy separate circuits.')),
@@ -167,7 +167,7 @@ export const acgWorlds = [
   world({
     catalogId: 33, name: tx('新亚特拉 · 终焉月球', 'New Atra · Lunar Cocoon'), designation: 'Luna · 终焉之茧',
     workTitle: impact, mediumTag: gacha, subtype: 'barren_rock', targetRarity: 'SSR', prominenceRank: 1,
-    physics: { radiusKm: 1737.4, surfaceTempK: 230, massKg: 7.342e22, rotationPeriodHours: 655.7 },
+    physics: { radiusKm: 1737.4, surfaceTempK: 230, luminositySolar: 1.5723951009042937e-11, massKg: 7.342e22, rotationPeriodHours: 655.7 },
     biosphere: life(5, tx('月面基地', 'Lunar outposts'), tx('人类依靠密闭基地活动，前文明留下的设施仍可辨认。', 'Humans work in sealed bases amid installations from the Previous Era.'), tx('基地气闸与崩坏能辐射', 'Airlocks and Honkai energy')),
     atmosphereDetail: vacuum(tx('月表近真空，环形山的阴影边缘锐利。', 'Near-vacuum preserves sharp shadows along crater rims.')),
     oceanDetail: dry(tx('基地储水与裸露的月海玄武岩分隔。', 'Base water reserves are sealed away from the basalt of the lunar maria.')),
@@ -217,7 +217,7 @@ export const acgWorlds = [
   world({
     catalogId: 37, name: tx('旧纳美克星', 'Old Namek'), designation: '9045XY',
     workTitle: dragon, mediumTag: anime, subtype: 'ocean_world', targetRarity: 'UR', prominenceRank: 1,
-    physics: { radiusKm: 6340, surfaceTempK: 294, ageGyr: 4.4, totalLifespanGyr: 10 },
+    physics: { radiusKm: 6340, surfaceTempK: 294, luminositySolar: 5.590086665752252e-10, ageGyr: 4.4, totalLifespanGyr: 10 },
     biosphere: life(5, tx('纳美克村落', 'Namekian villages'), tx('村民在群岛上栽培阿吉萨树，以清水维持自身所需。', 'Villagers cultivate Ajissa trees on the islands and sustain themselves on water.'), tx('圆冠树林与白色穹屋', 'Round tree crowns and white domed homes')),
     atmosphereDetail: air(1, tx('三颗恒星轮流照亮鲜绿色的天空。', 'Three suns keep the vivid emerald sky in daylight.')),
     oceanDetail: sea(81, 2.9, 8.3, tx('碧绿色海水围住草绿的低矮群岛。', 'Turquoise-green seas surround low grassy archipelagos.')),
@@ -229,7 +229,7 @@ export const acgWorlds = [
   world({
     catalogId: 38, name: tx('贝吉塔行星', 'Planet Vegeta'), designation: 'Planet Vegeta · 赛亚人母星',
     workTitle: dragon, mediumTag: anime, subtype: 'desert_planet', targetRarity: 'SSR', prominenceRank: 1e8,
-    physics: { radiusKm: 9100, gravityG: 10, surfaceTempK: 310 },
+    physics: { radiusKm: 9100, gravityG: 10, surfaceTempK: 310, luminositySolar: 1.4235747082917463e-9 },
     biosphere: life(5, tx('赛亚人战士社会', 'Saiyan warrior society'), tx('高重力平原上散布王都、训练场和发射港。', 'Royal compounds, training grounds and launchports dot the heavy-gravity plains.'), tx('球形飞船发射热迹', 'Launch signatures of spherical pods')),
     atmosphereDetail: air(1.6, tx('重力压低近地气层，红尘沿平原贴地移动。', 'High gravity concentrates the lower air as red dust scours the plains.'), undefined, 1.1),
     oceanDetail: dry(tx('岩原与干盆地占据可见半球。', 'Rocky plains and dry basins dominate this hemisphere.')),
@@ -255,7 +255,7 @@ export const acgWorlds = [
   world({
     catalogId: 40, name: tx('破坏神比鲁斯星', "Beerus's Planet"), designation: 'Universe 7 · 破坏神圣域',
     workTitle: tx('《龙珠超》', 'Dragon Ball Super'), mediumTag: anime, subtype: 'ocean_world', targetRarity: 'SSR', prominenceRank: 1e14,
-    physics: { radiusKm: 1300, surfaceTempK: 293 },
+    physics: { radiusKm: 1300, surfaceTempK: 293, luminositySolar: 2.318504214234949e-11 },
     biosphere: life(4, tx('神树圣域', 'Divine tree sanctuary'), tx('巨树支撑神殿，维斯在水边照料起居与训练。', 'A giant tree carries the sanctuary. Whis oversees the household and training beside the water.'), tx('横跨水域的古树冠', 'An ancient canopy over the water')),
     atmosphereDetail: air(1, tx('紫色星云映在清澈的神域天空中。', 'A purple nebula shines through the clear realm sky.')),
     oceanDetail: sea(64, 0.7, 3, tx('绿松石色静水环抱金绿色树根。', 'Still turquoise water surrounds the gold-green roots.')),
@@ -388,7 +388,7 @@ export const acgWorlds = [
   world({
     catalogId: 51, name: tx('宇宙大帝', 'Unicron'), designation: 'Unicron · 混沌使者',
     workTitle: transformers, mediumTag: comics, subtype: 'barren_rock', targetRarity: 'UR', prominenceRank: 1e7,
-    physics: { radiusKm: 5100, massKg: 2.7e24, surfaceTempK: 485, magneticFieldTesla: 0.4 }, peakPowerWatts: 1e31,
+    physics: { radiusKm: 5100, massKg: 2.7e24, surfaceTempK: 485, luminositySolar: 2.6789093017405042e-9, magneticFieldTesla: 0.4 }, peakPowerWatts: 1e31,
     biosphere: life(5, tx('单一行星级机械生命', 'Single planetary machine mind'), tx('外壳、行星环和吞噬机构都属于同一个有意志的机体。', 'Hull, planetary ring and consuming machinery belong to one will.'), tx('有节律的核心炉光', 'Periodic core-furnace emission'), { solvent: 'dry_lithic', biochemistry: 'synthetic_postbio', civStatus: 'none' }),
     atmosphereDetail: vacuum(tx('青铜色外壳暴露在星际真空中。', 'The bronze hull travels through interstellar vacuum.')),
     oceanDetail: dry(tx('壳下是处理被吞物质的熔炉。', 'Furnaces process consumed matter beneath the hull.')),

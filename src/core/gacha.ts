@@ -124,8 +124,8 @@ export const PACK_CATALOG: Record<PackId, PackDefinition> = {
     ['幻想星界典藏包', 'Fictional Multiverse'],
     ['跨次元星图 · SSR 起步', 'Sci-Fi & Mythic · SSR+'],
     [
-      '每张必出虚构作品中的经典星球或天体（收录 120 个知名星界，如塔卫二、沙丘、三体、初代死星、04 号光环等），SSR 级起步。',
-      'Every card reveals an iconic world from sci-fi, games, and anime (120 worlds including Talos-II, Arrakis, Trisolaris, Death Star I, Halo & more), SSR and above.',
+      '每张必出虚构作品中的经典星球或天体（收录 200 个知名星界，涵盖动漫、战锤 40K、绝地潜兵、二游与科幻名作），SSR 级起步。',
+      'Every card reveals an iconic world from anime, Warhammer 40K, Helldivers, games, and sci-fi (200 worlds total), SSR and above.',
     ],
     { minRarity: 'SSR', guaranteedMinRarity: 'SSR', fictionalOnly: true },
   ),

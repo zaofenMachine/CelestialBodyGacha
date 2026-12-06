@@ -43,10 +43,18 @@ export interface FictionalCatalogEntry {
   visualOverrides: Partial<VisualParams>;
 }
 
+// Some published entries specify the original binary64 result explicitly. Integer
+// multiplication keeps new thermal estimates identical across WebView math libraries.
+function thermalLuminosity(radiusKm: number, surfaceTempK: number) {
+  const radius = radiusKm / SOLAR_RADIUS_KM;
+  const temp = surfaceTempK / 5772;
+  return radius * radius * (temp * temp * temp * temp);
+}
+
 // Quantities that the stories leave unspecified are representative game-model inputs.
 export function rocky(radiusKm: number, surfaceTempK: number) {
   return { category: 'terrestrial' as const, hasSolidSurface: true, radiusKm, surfaceTempK,
-    luminositySolar: (radiusKm / SOLAR_RADIUS_KM) ** 2 * (surfaceTempK / 5772) ** 4 };
+    luminositySolar: thermalLuminosity(radiusKm, surfaceTempK) };
 }
 const species = {
   'N₂': ['氮', 'Nitrogen', '#94a3b8'], 'O₂': ['氧', 'Oxygen', '#60a5fa'],
@@ -156,7 +164,7 @@ export function world({ physics, visualOverrides, anomalies, ...entry }: World):
     * similarity(Math.sqrt(massEarth / radiusEarth), 0.7) * similarity(surfaceTempK / 288, 5.58) : 0;
   return {
     ...entry, category, radiusKm, surfaceTempK, massKg, hasSolidSurface: solid, atmosphereAtm: pressure,
-    luminositySolar: physics.luminositySolar ?? (radiusKm / SOLAR_RADIUS_KM) ** 2 * (surfaceTempK / 5772) ** 4,
+    luminositySolar: physics.luminositySolar ?? thermalLuminosity(radiusKm, surfaceTempK),
     magneticFieldTesla: physics.magneticFieldTesla ?? (pressure && radiusKm > 600 ? 3e-5 : 0),
     rotationPeriodHours: physics.rotationPeriodHours ?? 24, esi: physics.esi ?? esi,
     // A representative four-Gyr stable era where the work gives no chronology.

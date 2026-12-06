@@ -69,6 +69,17 @@ function finiteTree(value: unknown): boolean {
   if (value && typeof value === 'object') return Object.values(value).every(finiteTree);
   return typeof value !== 'function';
 }
+function verifyCatalogText(value: unknown, path: string): void {
+  if (typeof value === 'string') {
+    expect(value, path).not.toMatch(/(?:https?:\/\/|^\s*\/\/|^\s*(?:data|blob|file):)/i);
+  } else if (value && typeof value === 'object') {
+    if ('zh' in value || 'en' in value) {
+      const pair = value as Partial<Record<'zh' | 'en', string>>;
+      for (const lang of ['zh', 'en'] as const) expect(pair[lang]?.trim(), path + '.' + lang).toBeTruthy();
+    }
+    for (const [key, child] of Object.entries(value)) verifyCatalogText(child, path + '.' + key);
+  }
+}
 function verifyGroup(pack: PackDefinition, b: CelestialBody) {
   if (pack.allowedCategories) expect(pack.allowedCategories).toContain(b.category);
   if (pack.allowedSubtypes) expect(pack.allowedSubtypes).toContain(b.subtype);
@@ -204,11 +215,11 @@ describe('v1 wire format', () => {
 describe('fictional multiverse catalog', () => {
   it('assigns permanent sequential IDs and supplies localized physics, ecology and paint for every world', () => {
     const starters = FICTIONAL_CATALOG.slice(0, 20);
-    expect(FICTIONAL_CATALOG).toHaveLength(120);
-    expect(FICTIONAL_CATALOG_MAP.size).toBe(120);
-    expect(FICTIONAL_CATALOG.map(e => e.catalogId)).toEqual(Array.from({ length: 120 }, (_, i) => i + 1));
+    expect(FICTIONAL_CATALOG).toHaveLength(200);
+    expect(FICTIONAL_CATALOG_MAP.size).toBe(200);
+    expect(FICTIONAL_CATALOG.map(e => e.catalogId)).toEqual(Array.from({ length: 200 }, (_, i) => i + 1));
     for (const lang of ['zh', 'en'] as const)
-      expect(new Set(FICTIONAL_CATALOG.map(e => e.name[lang])).size).toBe(120);
+      expect(new Set(FICTIONAL_CATALOG.map(e => e.name[lang])).size).toBe(200);
     expect(starters.map(e => e.name.en)).toEqual([
       'Arrakis (Dune)', 'Trisolaris', 'Gargantua', 'Pandora', "Miller's Planet", 'Trantor', 'Solaris', 'Planet 4546B',
       'The Wandering Earth', 'Holy Terra', 'Tatooine', 'Kamino', 'Mustafar', "Giant's Deep", 'Gallifrey', "Mann's Planet",
@@ -219,6 +230,13 @@ describe('fictional multiverse catalog', () => {
     for (const e of FICTIONAL_CATALOG) {
       expect(FICTIONAL_CATALOG_MAP.get(e.catalogId)).toBe(e);
       expect(e.category).toBe(SUBTYPE_MAP[e.subtype].category);
+      expect(finiteTree(e)).toBe(true);
+      for (const n of [e.massKg, e.radiusKm, e.surfaceTempK, e.luminositySolar]) expect(n).toBeGreaterThan(0);
+      expect(e.ageGyr).toBeGreaterThanOrEqual(0);
+      expect(e.totalLifespanGyr).toBeGreaterThanOrEqual(e.ageGyr);
+      verifyCatalogText(e, String(e.catalogId));
+      for (const key of ['surfaceTextureKey', 'nightTextureKey', 'auxTextureKey'] as const)
+        expect(e.visualOverrides[key]).toBeUndefined();
       for (const t of [e.name, e.workTitle, e.mediumTag, e.lore, e.atmosphereDetail!.summary,
         e.oceanDetail!.summary, e.orbitalDetail!.hostSummary!, e.biosphere.ecologySummary])
         expect(t.zh.length > 0 && t.en.length > 0).toBe(true);
@@ -234,13 +252,20 @@ describe('fictional multiverse catalog', () => {
     }
   });
 
-  it('retains the published share codes of all 320 original observations and byte-exact cards for the original SSR/UR worlds', () => {
-    const shareFingerprints = FICTIONAL_CATALOG.slice(0, 20).map(({ catalogId }) =>
-      Array.from({ length: 16 }, (_, epoch) => encodeShareCode(fictional(catalogId, epoch))));
-    for (let id = 1; id <= 20; id++) {
-      expect(shareFingerprints[id - 1]).toEqual(Array.from({ length: 16 }, (_, epoch) =>
-        encodeShareCode({ isReal: false, isFictional: true, fictionalCatalogId: id, seedHi: 0, seedLo: id, timeSliceIndex: epoch })));
+  it.each([
+    [1, 20, '9080f9ed'], [21, 120, 'e125c56e'], [121, 158, 'd0312bc8'], [159, 200, 'b1688f7d'],
+  ] as const)('preserves share codes and card fingerprints for IDs %i–%i across all epochs', (first, last, expected) => {
+    const fingerprints: string[] = [];
+    for (let id = first; id <= last; id++) {
+      for (let epoch = 0; epoch < 16; epoch++) {
+        const body = fictional(id, epoch);
+        fingerprints.push(digestText(encodeShareCode(body) + JSON.stringify(body)));
+      }
     }
+    expect(digestText(fingerprints.join(','))).toBe(expected);
+  });
+
+  it('retains the individual fingerprints of the original SSR/UR worlds', () => {
     const cardFingerprints = FICTIONAL_CATALOG.slice(0, 10).map(({ catalogId }) =>
       digestText(Array.from({ length: 16 }, (_, epoch) => {
         const card = fictional(catalogId, epoch);
@@ -276,9 +301,9 @@ describe('fictional multiverse catalog', () => {
     expect(aquilo).toMatchObject({ biosphere: { hasLife: false, solvent: 'liquid_ammonia' }, oceanDetail: { composition: [{ formula: 'NH₃' }, { formula: 'H₂O' }] } });
     expect(effectiveSolvent(aquilo.biosphere, 'liquid_methane')).toBe('liquid_ammonia');
     expect(fictional(93)).toMatchObject({ name: { zh: '初代死星' }, physics: { radiusKm: 60 }, visual: { specialShape: 'death_star', craterDepth: 0.92 } });
-    expect(FICTIONAL_CATALOG.filter(e => e.visualOverrides.specialShape === 'death_star').map(e => e.catalogId)).toEqual([29, 46, 51, 84, 88, 93]);
-    expect(FICTIONAL_CATALOG.filter(e => e.visualOverrides.specialShape === 'halo_ring').map(e => e.catalogId)).toEqual([59]);
-    for (const id of [29, 46, 84, 88]) expect(fictional(id).visual.craterDepth).toBe(0);
+    expect(FICTIONAL_CATALOG.filter(e => e.visualOverrides.specialShape === 'death_star').map(e => e.catalogId)).toEqual([29, 46, 51, 84, 88, 93, 183, 196]);
+    expect(FICTIONAL_CATALOG.filter(e => e.visualOverrides.specialShape === 'halo_ring').map(e => e.catalogId)).toEqual([59, 181]);
+    for (const id of [29, 46, 84, 88, 183]) expect(fictional(id).visual.craterDepth).toBe(0);
     const erid = fictional(109);
     expect(erid).toMatchObject({ name: { zh: '波江星' }, biosphere: { complexityLevel: 5 }, physics: { atmosphereAtm: 29, rotationPeriodHours: 5.1 },
       atmosphereDetail: { pressureAtm: 29 }, orbitalDetail: { orbitalDistanceAu: 0.2, orbitalPeriodDisplay: { en: 'About 42 days' } } });
@@ -325,7 +350,7 @@ describe('fictional multiverse catalog', () => {
   });
   it('accepts an appended stellar entry with partial orbital data and generated physical details', () => {
     const hostSummary = { zh: '测试双星系', en: 'Test binary' };
-    const star = { ...FICTIONAL_CATALOG[2], catalogId: 121, category: 'star', subtype: 'red_dwarf_m',
+    const star = { ...FICTIONAL_CATALOG[2], catalogId: FICTIONAL_CATALOG.length + 1, category: 'star', subtype: 'red_dwarf_m',
       name: { zh: '红矮星', en: 'Red dwarf' }, massKg: 3e29, radiusKm: 139000, surfaceTempK: 3300, luminositySolar: 0.004,
       spectralClass: 'M4 V', totalLifespanGyr: 200, rotationPeriodHours: 800, magneticFieldTesla: 0.1,
       orbitalDetail: { hostSummary }, companions: undefined, atmosphereDetail: undefined, oceanDetail: undefined,
@@ -722,7 +747,7 @@ describe('pack probabilities and guarantees', () => {
     const seen = new Set<number>();
     for (const rarity of supported(pack)) {
       const expected = catalog.filter(entry => entry.targetRarity === rarity);
-      const draws = isFiction && rarity === 'SSR' ? 1200 : 256;
+      const draws = isFiction && rarity === 'SSR' ? 2600 : isFiction && rarity === 'UR' ? 600 : 256;
       for (let seed = 0; seed < draws; seed++) {
         const b = generateBodyForTargetRarity(rarity, { ...pack, realChanceBoost: 0 }, seed);
         const catalogId = (isFiction ? b.fictionalCatalogId : b.realCatalogId)!;

@@ -68,7 +68,7 @@ export const gameWorlds = [
   world({
     catalogId: 63, name: tx('麦勒维伦溪', 'Malevelon Creek'), designation: 'Severin Sector · 溪地战场',
     workTitle: divers, mediumTag: game, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e6,
-    physics: { radiusKm: 6130, surfaceTempK: 295 },
+    physics: { radiusKm: 6130, surfaceTempK: 295, luminositySolar: 5.297362789118018e-10 },
     biosphere: life(3, tx('暮色密林', 'Twilight jungle'), tx('常年昏暗的密林遮住机械部队的前哨。', 'Dense canopy in perpetual twilight conceals Automaton outposts.'), tx('林冠上断续的红光', 'Intermittent red light above the canopy')),
     atmosphereDetail: air(1.08, tx('深靛色暮霭与潮气降低林间能见度。', 'Indigo twilight haze and humidity limit visibility in the forest.')),
     oceanDetail: sea(42, 2.4, 6.8, tx('暗溪从密林汇入深蓝内海。', 'Shaded creeks drain into deep indigo seas.')),
@@ -93,7 +93,7 @@ export const gameWorlds = [
   world({
     catalogId: 65, name: tx('艾尔', 'Aiur'), designation: 'Aiur · 卡拉圣地',
     workTitle: starcraft, mediumTag: game, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e6,
-    physics: { radiusKm: 6500, surfaceTempK: 295 },
+    physics: { radiusKm: 6500, surfaceTempK: 295, luminositySolar: 5.956148001571076e-10 },
     biosphere: life(5, tx('星灵丛林圣城', 'Protoss jungle cities'), tx('幽能水晶在树冠间连起聚落，卡拉曾把居民心灵相连。', 'Psionic crystals link settlements among the canopy. The Khala once joined their minds.'), tx('水晶塔的金色脉冲', 'Golden pylon pulses')),
     atmosphereDetail: air(1.06, tx('湿热空气从森林升起，在海岸结成云团。', 'Warm humid air rises from the jungle into coastal clouds.')),
     oceanDetail: sea(56, 3.2, 8.5, tx('群岛的青色礁盘紧邻密林。', 'Turquoise reefs abut densely forested islands.')),
@@ -202,7 +202,7 @@ export const gameWorlds = [
   world({
     catalogId: 74, name: tx('闯入者', 'The Interloper'), designation: 'Interloper · 长椭圆彗轨',
     workTitle: wilds, mediumTag: game, subtype: 'long_period_comet', targetRarity: 'SSR', prominenceRank: 1e17,
-    physics: { radiusKm: 0.08, massKg: 3.2e9, surfaceTempK: 171, rotationPeriodHours: 0.63 },
+    physics: { radiusKm: 0.08, massKg: 3.2e9, surfaceTempK: 171, luminositySolar: 1.018626849028403e-20, rotationPeriodHours: 0.63 },
     biosphere: life(0, tx('冰封彗核', 'Frozen comet nucleus'), tx('裂开的核心曾释放致命幽灵物质。', 'A ruptured core released lethal Ghost Matter.'), tx('核心破裂与挪麦探险遗物', 'Core rupture and Nomai expedition relics')),
     atmosphereDetail: vacuum(tx('近日加热仅产生短暂彗发。', 'Heating near perihelion raises a transient coma.')),
     oceanDetail: dry(tx('冰层随近日点接近短暂融开。', 'A brief perihelion thaw opens the ice.')),
@@ -227,7 +227,7 @@ export const gameWorlds = [
   world({
     catalogId: 76, name: tx('祝融星', 'Vulcanus'), designation: 'Vulcanus · 钨矿熔原',
     workTitle: spaceAge, mediumTag: game, subtype: 'lava_world', targetRarity: 'SSR', prominenceRank: 1e7,
-    physics: { radiusKm: 6290, gravityG: 4.08, surfaceTempK: 341, magneticFieldTesla: 25e-6 },
+    physics: { radiusKm: 6290, gravityG: 4.08, surfaceTempK: 341, luminositySolar: 9.95794012118248e-10, magneticFieldTesla: 25e-6 },
     biosphere: life(3, tx('毁灭虫领地', 'Demolisher territories'), tx('巨型毁灭虫守卫领地，穿行于火山台地与钨矿之间。', 'Enormous demolishers patrol territories between volcanic plateaus and tungsten deposits.'), tx('移动的地震波', 'Migrating seismic wakes')),
     atmosphereDetail: air(3.95, tx('浓厚热雾从硫酸喷口上升。', 'Hot haze rises from sulfuric vents.'), { 'N₂': 76, 'CO₂': 20, 'SO₂': 4 }),
     oceanDetail: sea(39, 0.14, 1.1, tx('熔岩池直接向铸造厂供应硅酸盐熔体。', 'Lava pools feed silicate melt directly to foundries.'), { 'SiO₂': 100 }),
@@ -239,7 +239,7 @@ export const gameWorlds = [
   world({
     catalogId: 77, name: tx('雷神星', 'Fulgora'), designation: 'Fulgora · 雷暴油海',
     workTitle: spaceAge, mediumTag: game, subtype: 'desert_planet', targetRarity: 'SSR', prominenceRank: 1e17,
-    physics: { radiusKm: 5880, surfaceTempK: 303, gravityG: 0.82, magneticFieldTesla: 99e-6 },
+    physics: { radiusKm: 5880, surfaceTempK: 303, luminositySolar: 5.424701801035909e-10, gravityG: 0.82, magneticFieldTesla: 99e-6 },
     biosphere: life(0, tx('雷击废墟', 'Lightning-struck ruins'), tx('失落文明的避雷设施仍保护着废料岛。', 'Lightning attractors left by a lost civilization still shelter the scrap islands.'), tx('仍在工作的古避雷器', 'Functioning ancient lightning attractors'), { civStatus: 'extinct_relic' }),
     atmosphereDetail: air(0.79, tx('夜间强电场使紫红云层频繁放电。', 'Strong nighttime fields discharge across purple-red clouds.'), { 'N₂': 83, 'CO₂': 16, Ar: 1 }),
     oceanDetail: sea(62, 0.8, 3.1, tx('岛岸的近海泵直接抽取重油。', 'Offshore pumps draw heavy oil straight from the coast.'), { HC: 100 }),
@@ -287,7 +287,7 @@ export const gameWorlds = [
   world({
     catalogId: 81, name: tx('伊芙星', 'Eve'), designation: 'Kerbol II · 紫色重力井',
     workTitle: ksp, mediumTag: game, subtype: 'ocean_world', targetRarity: 'SSR', prominenceRank: 1e8,
-    physics: { radiusKm: 700, surfaceTempK: 408, gravityG: 1.7, rotationPeriodHours: 22.5 },
+    physics: { radiusKm: 700, surfaceTempK: 408, luminositySolar: 2.5274783023320198e-11, gravityG: 1.7, rotationPeriodHours: 22.5 },
     biosphere: life(0, tx('无人探测区', 'Robotic survey zone'), tx('着陆器观测着紫色海岸，尚无本地生态记录。', 'Landers survey violet shores with no native ecology recorded.'), tx('气压计和海面回波', 'Barometer readings and sea echoes')),
     atmosphereDetail: air(5, tx('五标准大气压的紫色厚大气显著增加上升阻力。', 'A thick violet atmosphere at five atmospheres makes ascent costly.'), { 'CO₂': 91, 'N₂': 8, Ar: 1 }),
     oceanDetail: sea(47, 0.7, 2, tx('紫色的爆炸液海环绕高地，此处以烃类混合液建模。', 'Purple explodium seas border the uplands, modeled here as a hydrocarbon mixture.'), { HC: 100 }),
@@ -299,7 +299,7 @@ export const gameWorlds = [
   world({
     catalogId: 82, name: tx('朱尔星', 'Jool'), designation: 'Kerbol VI · 绿色气态巨星',
     workTitle: ksp, mediumTag: game, subtype: 'jovian_giant', targetRarity: 'SSR', prominenceRank: 1e15,
-    physics: { radiusKm: 6000, surfaceTempK: 200, gravityG: 0.8, rotationPeriodHours: 10 },
+    physics: { radiusKm: 6000, surfaceTempK: 200, luminositySolar: 1.0721935418834823e-10, gravityG: 0.8, rotationPeriodHours: 10 },
     biosphere: life(0, tx('巨行星云顶', 'Giant planet cloud tops'), tx('探测器只能在云带间短暂停留。', 'Probes survive only briefly below the cloud bands.'), tx('绿色纬向云带', 'Green zonal bands')),
     atmosphereDetail: air(15, tx('绿色云顶以下气压迅速升高，参考面约十五标准大气压。', 'Pressure rises rapidly below the green clouds to about fifteen atmospheres at the reference level.'), { 'H₂': 88, He: 11, 'CH₄': 1 }, 26),
     oceanDetail: dry(tx('云下没有可着陆的固体岸线。', 'No landable solid coast lies beneath the cloud deck.')),
@@ -323,7 +323,7 @@ export const gameWorlds = [
   world({
     catalogId: 84, name: tx('神堡', 'The Citadel'), designation: 'Serpent Nebula · 五大卫区',
     workTitle: massEffect, mediumTag: game, subtype: 'barren_rock', targetRarity: 'SSR', prominenceRank: 1e6,
-    physics: { radiusKm: 22.35, massKg: 7.11e12, surfaceTempK: 255, ageGyr: 0.001, totalLifespanGyr: 1, rotationPeriodHours: 0.084 },
+    physics: { radiusKm: 22.35, massKg: 7.11e12, surfaceTempK: 255, luminositySolar: 3.931574234558873e-15, ageGyr: 0.001, totalLifespanGyr: 1, rotationPeriodHours: 0.084 },
     biosphere: life(5, tx('多种族卫区', 'Multispecies wards'), tx('护工维护卫区和圆环区，议会管理往来各文明的事务。', 'Keepers maintain the wards and Presidium while the Council governs interstellar affairs.'), tx('五臂交通线与护工通道', 'Five ward traffic grids and keeper ducts')),
     atmosphereDetail: vacuum(tx('外壳面向星云，卫区居民生活在保压环境中。', 'The hull faces the nebula. Residents occupy pressurized wards.')),
     oceanDetail: dry(tx('圆环区的人工湖由站内水网供给。', 'Station plumbing supplies the Presidium lakes.')),
@@ -348,7 +348,7 @@ export const gameWorlds = [
   world({
     catalogId: 86, name: tx('图岑卡', 'Tuchanka'), designation: 'Aralakh · 克洛根荒原',
     workTitle: massEffect, mediumTag: game, subtype: 'desert_planet', targetRarity: 'SSR', prominenceRank: 1e24,
-    physics: { radiusKm: 8293, surfaceTempK: 345.15, gravityG: 1.14, rotationPeriodHours: 21.4 },
+    physics: { radiusKm: 8293, surfaceTempK: 345.15, luminositySolar: 1.8167934072790377e-9, gravityG: 1.14, rotationPeriodHours: 21.4 },
     biosphere: life(5, tx('克洛根氏族', 'Krogan clans'), tx('克洛根与沙虫在辐射荒土中争夺有限的栖地。', 'Krogan clans and thresher maws occupy the remaining habitats of an irradiated waste.'), tx('沙虫地震波与氏族营地', 'Thresher tremors and clan camps')),
     atmosphereDetail: air(1.1, tx('热尘与放射性沉降物笼罩旧城。', 'Hot dust and radioactive fallout hang over ruined cities.')),
     oceanDetail: dry(tx('废墟之间留下裸露的旧河床。', 'Exposed riverbeds wind between the ruins.')),
@@ -361,7 +361,7 @@ export const gameWorlds = [
   world({
     catalogId: 87, name: tx('兰诺克', 'Rannoch'), designation: 'Tikkun · 奎利人家园',
     workTitle: massEffect, mediumTag: game, subtype: 'desert_planet', targetRarity: 'SSR', prominenceRank: 1e24,
-    physics: { radiusKm: 6021, surfaceTempK: 321.15, gravityG: 0.89, rotationPeriodHours: 32.3 },
+    physics: { radiusKm: 6021, surfaceTempK: 321.15, luminositySolar: 7.178267913517923e-10, gravityG: 0.89, rotationPeriodHours: 32.3 },
     biosphere: life(5, tx('奎利人与桀斯', 'Quarians and geth'), tx('奎利人与本土微生物紧密共生，桀斯在同一世界诞生。', 'Quarians coevolved with native microbes. The geth first awoke on this same world.'), tx('旧居址与桀斯中继站', 'Old homesteads and geth relays')),
     atmosphereDetail: air(0.93, tx('干燥清澈的空气越过赭金色山谷。', 'Clear dry air moves through ochre-gold valleys.')),
     oceanDetail: sea(18, 1.5, 4.6, tx('干大陆的岩岸环绕为数不多的海湾。', 'Rocky shores of dry continents surround isolated bays.')),
@@ -374,7 +374,7 @@ export const gameWorlds = [
   world({
     catalogId: 88, name: tx('旅行者', 'The Traveler'), designation: 'Sol · 最后之城上空',
     workTitle: destiny, mediumTag: game, subtype: 'barren_rock', targetRarity: 'SSR', prominenceRank: 1,
-    physics: { radiusKm: 7, massKg: 3.2e15, surfaceTempK: 250, ageGyr: 1, totalLifespanGyr: 10 }, peakPowerWatts: 4e24,
+    physics: { radiusKm: 7, massKg: 3.2e15, surfaceTempK: 250, luminositySolar: 3.5629261306620727e-16, ageGyr: 1, totalLifespanGyr: 10 }, peakPowerWatts: 4e24,
     biosphere: life(4, tx('超因果实体', 'Paracausal entity'), tx('白色球体以光能改变生命的命运，机灵在它的庇护下寻找守护者。', 'The sphere reshapes life through the Light. Ghosts seek Guardians under its protection.'), tx('球壳裂缝中的光能', 'Light in the shell seams'), { biochemistry: 'photonic_computronium', solvent: 'radiosynthetic_vacuum', civStatus: 'none' }),
     atmosphereDetail: vacuum(tx('观测的是高悬球体的裸露外壳。', 'The survey samples the exposed shell of the hovering sphere.')),
     oceanDetail: dry(tx('白色球壳上没有外露水面。', 'The white shell carries no exposed sea.')),
@@ -387,7 +387,7 @@ export const gameWorlds = [
   world({
     catalogId: 89, name: tx('涅索斯', 'Nessus'), designation: '7066 Nessus · Vex 转化体',
     workTitle: destiny, mediumTag: game, subtype: 'metallic_asteroid', targetRarity: 'SSR', prominenceRank: 1e21,
-    physics: { radiusKm: 30, massKg: 1.7e17, surfaceTempK: 205 },
+    physics: { radiusKm: 30, massKg: 1.7e17, surfaceTempK: 205, luminositySolar: 2.9587526319396604e-15 },
     biosphere: life(5, tx('Vex 辐射虫网络', 'Vex radiolaria network'), tx('红色植被沿几何废墟生长，乳白色辐射虫液淹没低谷。', 'Crimson growth covers geometric ruins above valleys flooded by milky radiolarian fluid.'), tx('转化度 92% 的机械地层', 'Machine strata at 92% conversion'), { biochemistry: 'synthetic_postbio' }),
     atmosphereDetail: air(0.32, tx('稀薄雾气覆盖改造后的台地。', 'Thin mist blankets the converted terraces.'), { 'N₂': 87, 'CO₂': 12, Ar: 1 }),
     oceanDetail: sea(23, 0.06, 0.3, tx('乳色辐射虫液在几何池中流动。', 'Milky radiolaria circulate in geometric pools.'), { colloid: 90, 'H₂O': 10 }),
@@ -411,7 +411,7 @@ export const gameWorlds = [
   world({
     catalogId: 91, name: tx('雨迹 V', 'Petrichor V'), designation: 'Petrichor V · 传送器遗址',
     workTitle: tx('《雨中冒险 2》', 'Risk of Rain 2'), mediumTag: game, subtype: 'temperate_terrestrial', targetRarity: 'SSR', prominenceRank: 1e17,
-    physics: { radiusKm: 5950, surfaceTempK: 284 },
+    physics: { radiusKm: 5950, surfaceTempK: 284, luminositySolar: 4.2870445363750875e-10 },
     biosphere: life(4, tx('避难世界生态', 'Refuge-world ecology'), tx('荒原石像、蜥蜴人与多种异域生物共享堡垒般的高原。', 'Golems, Lemurians and transplanted creatures share fortress-like plateaus.'), tx('古传送器与密集生命信号', 'Ancient teleporters and dense life signals')),
     atmosphereDetail: air(1.03, tx('雨幕沿玄武岩峭壁不断压低。', 'Sheets of rain descend along the basalt escarpments.')),
     oceanDetail: sea(43, 2.1, 5.7, tx('潮湿玄武岩海岸托起陡峭平台。', 'Wet basalt coasts rise in steep platforms.')),
