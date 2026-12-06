@@ -1043,40 +1043,37 @@ vec3 renderTerrestrial(vec3 ro, vec3 rd, vec3 bg, vec3 lightDir) {
       float spec = pow(max(0.0, dot(surfN, halfVec)), specPow) * (1.0 - roughness) * dayMask * rShadow * cloudShadow;
 
       if (uNightGlowMode == 2 && uNightGlowIntensity > 0.05) {
-        // NASA Black Marble-style pinpoint metropolitan city light clusters (never lava-like veins!)
-        float coastBias = uOceanLevel > 0.05 ? exp(-abs(hC - seaThresh) * 18.0) : 0.65;
+        // NASA Black Marble-style metropolitan city light clusters (band-limited to avoid mobile sub-pixel shimmer)
+        float coastBias = uOceanLevel > 0.05 ? exp(-abs(hC - seaThresh) * 16.0) : 0.65;
         float latHabit = 1.0 - smoothstep(0.55, 0.85, lat);
-        float macroUrban = smoothstep(0.50, 0.78, fbmRot(sn * 8.5 + uSeed * 4.1, 3));
-        float metroCores = pow(noise3(sn * 62.0 + uSeed * 13.0), 6.2);
-        float fineSprawl = pow(noise3(sn * 135.0 + uSeed * 27.0), 5.0);
+        float macroUrban = smoothstep(0.48, 0.78, fbmRot(sn * 7.5 + uSeed * 4.1, 3));
+        float metroCores = pow(noise3(sn * 38.0 + uSeed * 13.0), 4.8);
+        float fineSprawl = pow(noise3(sn * 72.0 + uSeed * 27.0), 4.2);
         float landOnly = 1.0 - smoothstep(0.15, 0.45, waterMask);
-        float cities = (metroCores * 3.8 + fineSprawl * 1.45) * (0.28 + 0.72 * macroUrban) * (0.35 + 1.05 * coastBias) * latHabit * landOnly;
+        float cities = (metroCores * 3.4 + fineSprawl * 1.15) * (0.28 + 0.72 * macroUrban) * (0.35 + 1.05 * coastBias) * latHabit * landOnly;
         if (uBiomeStyle == 2 && uBiosphereCoverage > 0.0 && uBiosphereCoverage < 0.05) {
           // A surviving habitat on an ice world occupies a single patch of the shell.
           float hub = dot(sn, normalize(vec3(0.78, 0.30, 0.51)));
           cities = (3.4*cities + 0.16) * smoothstep(1.0-2.0*uBiosphereCoverage, 1.0, hub);
         }
         vec3 warmCity = mix(uNightGlowColor, vec3(1.0, 0.94, 0.78), smoothstep(0.3, 0.9, metroCores));
-        emissive += warmCity * cities * nightMask * uNightGlowIntensity * 1.65;
+        emissive += warmCity * cities * nightMask * uNightGlowIntensity * 1.55;
       } else if (uNightGlowMode == 1 && uNightGlowIntensity > 0.05) {
-        float pulse = 0.90 + 0.10 * sin(uTime * 0.75 + fbmRot(sn * 6.0, 2) * 5.0);
+        // Band-limited, localized nocturnal bioluminescence (no sub-pixel aliasing sparkles or noisy ocean streaks)
+        float slowPulse = 0.94 + 0.06 * sin(uTime * 0.45 + fbmRot(sn * 3.5 + uSeed * 1.3, 2) * 4.0);
         bool fracturedCrust = (uBiomeStyle == 0 || uBiomeStyle == 3) && uIceLineae > 0.05;
         if (uBiomeStyle == 2 || fracturedCrust) {
           float fissure = sampleIceLineae(sn);
-          float spark = 0.58 + 0.42 * smoothstep(0.42, 0.82, fbmRot(sn * 18.0 + uSeed * 2.7, 3));
-          emissive += uNightGlowColor * fissure * spark * pulse * nightMask * uNightGlowIntensity * 0.52;
+          float patchMask = smoothstep(0.46, 0.80, fbmRot(sn * 5.5 + uSeed * 2.7, 3));
+          emissive += uNightGlowColor * fissure * patchMask * slowPulse * nightMask * uNightGlowIntensity * 0.38;
         } else {
-          // Delicate coastal reef rims & high-frequency starry bioluminescent shoals/canopy points
-          float coastRim = uOceanLevel > 0.05 ? exp(-abs(hC - seaThresh) * 30.0) : 0.0;
-          float fineFilament = pow(max(0.0, 1.0 - abs(fbmRot(sn * 24.0 + uSeed * 2.7, 3) * 2.0 - 1.0)), 6.0);
-          float pinpoints = pow(noise3(sn * 78.0 + uSeed * 11.3), 5.6) * 2.2
-                          + pow(noise3(sn * 155.0 + uSeed * 23.1), 5.0) * 1.1;
-          float region = smoothstep(0.48, 0.80, fbmRot(sn * 9.0 + uSeed * 3.1, 2));
-          float seaGlow = (coastRim * (0.32 + 0.68 * fineFilament) + fineFilament * 0.22) * waterMask;
-          float landGlow = pinpoints * region * (1.0 - smoothstep(0.15, 0.50, waterMask)) * max(0.25, uBiosphereCoverage);
-          float reefSpark = pinpoints * coastRim * 0.85;
-          vec3 bioCol = mix(uNightGlowColor, vec3(0.88, 1.0, 0.98), clamp(pinpoints * 0.35, 0.0, 0.55));
-          emissive += bioCol * (seaGlow * 0.38 + landGlow * 0.42 + reefSpark * 0.45) * pulse * nightMask * uNightGlowIntensity;
+          float bloomBasin = smoothstep(0.58, 0.85, fbmRot(sn * 4.2 + uSeed * 1.9, 3));
+          float softDetail = smoothstep(0.42, 0.78, fbmRot(sn * 11.5 + uSeed * 3.7, 3));
+          float coastBay = uOceanLevel > 0.05 ? exp(-abs(hC - seaThresh) * 14.0) * waterMask : 0.0;
+          float seaBloom = (coastBay * 0.65 + waterMask * softDetail * 0.22) * bloomBasin;
+          float landBloom = softDetail * bloomBasin * (1.0 - smoothstep(0.15, 0.48, waterMask)) * clamp(uBiosphereCoverage, 0.2, 1.0) * 0.45;
+          vec3 bioCol = mix(uNightGlowColor, vec3(0.75, 0.98, 0.96), softDetail * 0.25);
+          emissive += bioCol * (seaBloom + landBloom) * slowPulse * nightMask * uNightGlowIntensity * 0.32;
         }
       } else if (uNightGlowMode == 4 && uNightGlowIntensity > 0.05) {
         // L6 Transcendent Computronium Ecumenopolis: crisp planetary cyan-gold geometric energy lattice!
@@ -1236,9 +1233,13 @@ vec3 renderGasGiant(vec3 ro, vec3 rd, vec3 bg, vec3 lightDir) {
         float pulse = 0.76 + 0.24 * sin(lon * 4.0 - uTime * 2.0);
         bioGlow = mix(uNightGlowColor, vec3(1.0, 0.86, 0.48), grid * 0.4) * grid * pulse * mix(nightMask, 1.0, 0.2) * uNightGlowIntensity * 1.35;
       } else if (uNightGlowMode != 0 && uNightGlowIntensity > 0.05) {
-        float pulse = 0.75 + 0.25 * sin(uTime * 1.4 + phase * 2.0);
-        float bandGlow = exp(-pow(abs(p.y) - 0.22, 2.0) / 0.08) * smoothstep(0.46, 0.82, streaks);
-        bioGlow = uNightGlowColor * (bandGlow + stormMask * 0.65) * pulse * nightMask * uNightGlowIntensity * 0.85;
+        // Soft, deep-cloud atmospheric bioluminescent drift (never high-frequency 92x streaks or strobing)
+        float slowPulse = 0.93 + 0.07 * sin(uTime * 0.45 + broad * 4.2);
+        float softCloud = fbmRot(vec3(warped.x * 3.0, warped.y * 5.2, warped.z * 3.0) + seedOff + 19.3, 3);
+        float patchMask = smoothstep(0.56, 0.86, softCloud);
+        float latBand = exp(-pow(abs(p.y) - 0.24, 2.0) / 0.065);
+        float cloudGlow = patchMask * latBand * (0.55 + 0.45 * belt) + stormMask * patchMask * 0.32;
+        bioGlow = uNightGlowColor * cloudGlow * slowPulse * nightMask * uNightGlowIntensity * 0.24;
       }
 
       if (uSupercritical > 0.05) {
