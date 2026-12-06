@@ -13,6 +13,16 @@ let workerUnavailable = false;
 let serial = 0;
 const requests = new Map<number, { resolve: (image: RenderedImage) => void; reject: (reason: Error) => void }>();
 
+function isWorkerBlockedByCsp(): boolean {
+  if (typeof document === 'undefined') return false;
+  // Heybox mini-program sandboxes (both dev preview iframe and production App WebView) enforce worker-src 'none' via HTTP header/meta CSP.
+  if (document.documentElement.dataset.heybox === 'true') return true;
+  if (typeof window !== 'undefined' && window.parent !== window) return true;
+  const cspMeta = document.querySelector('meta[data-heybox-platform-csp], meta[http-equiv="Content-Security-Policy"]');
+  const content = cspMeta?.getAttribute('content') ?? '';
+  return /\bworker-src\s+[^;]*'none'/i.test(content);
+}
+
 function stopWorker(reason: Error) {
   workerUnavailable = true;
   worker?.terminate();
@@ -83,8 +93,11 @@ function getLocalRenderer() {
   return localRenderer;
 }
 
-export async function renderFrame(frame: RenderFrame, signal?: AbortSignal): Promise<RenderedImage> {
+export async function renderFrame(frame: RenderFrame, signal?: AbortSignal, liveSurface?: HTMLCanvasElement): Promise<RenderedImage> {
   if (signal?.aborted) throw new DOMException('Viewport paused', 'AbortError');
+  if (!workerUnavailable && isWorkerBlockedByCsp()) {
+    workerUnavailable = true;
+  }
   if (!workerUnavailable && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' &&
       typeof OffscreenCanvas.prototype.transferToImageBitmap === 'function') {
     try { return await renderInWorker(frame, signal); }
@@ -94,9 +107,11 @@ export async function renderFrame(frame: RenderFrame, signal?: AbortSignal): Pro
     }
   }
 
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.min(1024, Math.max(32, Math.round(frame.width)));
-  canvas.height = Math.min(1024, Math.max(32, Math.round(frame.height)));
+  const canvas = liveSurface ?? document.createElement('canvas');
+  const width = Math.min(1024, Math.max(32, Math.round(frame.width)));
+  const height = Math.min(1024, Math.max(32, Math.round(frame.height)));
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
   const ctx = canvas.getContext('2d')!;
   const renderer = await getLocalRenderer();
   if (renderer) {

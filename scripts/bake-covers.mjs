@@ -34,7 +34,7 @@ if (!process.argv.includes('--force') && previous?.revision === revision &&
 } else {
   const { createServer } = await import('vite');
   const { launchChromium } = await import('./chromium.mjs');
-  const server = await createServer({ root, configFile: false, server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
+  const server = await createServer({ root, configFile: false, optimizeDeps: { entries: ['scripts/packCoverRenderer.ts'] }, server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
   let browser;
   try {
     await server.listen();

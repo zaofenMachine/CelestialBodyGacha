@@ -51,12 +51,13 @@ import {
   randInt,
   randLogRange,
   randRange,
-  seed64,
+  seedInteger,
   significant,
   type RandomSource,
 } from './prng';
 import { computeCelestialScore } from './scoring';
 import { calculateSurvival } from './survival';
+import { generateProceduralIdentityName } from './naming';
 import type { BodyIdentity } from './shareCode';
 
 const thermal = (r: number, t: number) => (r / SOLAR_RADIUS_KM) ** 2 * (t / 5772) ** 4;
@@ -558,21 +559,6 @@ export function computeVisualParams(
   };
 }
 
-const names = [
-  ['余烬', 'Ember'],
-  ['回声', 'Echo'],
-  ['霜线', 'Frostline'],
-  ['沧海', 'Pelagic'],
-  ['长夜', 'Nightfall'],
-  ['弦歌', 'Canticle'],
-  ['白帆', 'Whitesail'],
-  ['远汀', 'Farshore'],
-  ['迟光', 'Afterlight'],
-  ['渡鸦', 'Corvus'],
-  ['弧灯', 'Arclight'],
-  ['潮痕', 'Tidemark'],
-] as const;
-
 /** customName is the optional local display alias stored with a collection record. */
 export function generateBodyFromIdentity(params: BodyIdentity & { customName?: string }): CelestialBody {
   const { isReal, isFictional, timeSliceIndex: i } = params,
@@ -593,16 +579,14 @@ export function generateBodyFromIdentity(params: BodyIdentity & { customName?: s
   const catalog = real ?? fictional;
   const d = catalog ? SUBTYPE_MAP[catalog.subtype] : strata[hi & 255];
   const hex = idHex(hi, lo),
-    number = seed64(hi, lo),
+    number = seedInteger(hi, lo),
     rng = createRng((hi & 0xfff000ff) >>> 0, lo, 0xface);
-  const nameRng = createRng(hi, lo, 0xcafe),
-    stem = pickOne(nameRng, names),
-    suffix = String(randInt(nameRng, 10, 999));
+  const proceduralIdentity = catalog ? null : generateProceduralIdentityName(hi, lo, d.category, d.id);
   const name = params.customName?.trim()
     ? tx(params.customName, params.customName)
     : catalog
       ? { ...catalog.name }
-      : tx(stem[0] + ' ' + suffix, stem[1] + ' ' + suffix);
+      : proceduralIdentity!.name;
   let physics: PhysicsData, timeSlice: TimeSliceInfo;
   if (catalog) {
     // Epoch zero is the published reference. Subsequent archival slices model a
@@ -747,7 +731,7 @@ export function generateBodyFromIdentity(params: BodyIdentity & { customName?: s
   return {
     uid: (real ? 'R' : fictional ? 'F' : 'P') + '-' + hex + '-' + i,
     idHex: hex,
-    serialDisplay: 'NO. ' + ((number * 1000000000000000000000000n) / (1n << 64n) + 1n).toString(),
+    serialDisplay: 'NO. ' + number.multiply('1000000000000000000000000').shiftRight(64).next().toString(),
     seedHi: hi,
     seedLo: lo,
     isReal,
@@ -758,7 +742,7 @@ export function generateBodyFromIdentity(params: BodyIdentity & { customName?: s
     } : {}),
     timeSliceIndex: i,
     name,
-    designation: catalog?.designation ?? 'DSO ' + hex.slice(0, 8) + '-' + hex.slice(8),
+    designation: catalog?.designation ?? proceduralIdentity!.designation,
     category: d.category,
     subtype: d.id,
     ...result,

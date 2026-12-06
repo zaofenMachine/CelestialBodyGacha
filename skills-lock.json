@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "skills": {
+    "hb-sdk": {
+      "source": "./node_modules/@heybox/hb-sdk/skill",
+      "sourceType": "local",
+      "computedHash": "f5e3ed51e88ef1e3e97f8ddc69e2939bf2d6d3ca713b715722ac2dbbfcfd9d59"
+    }
+  }
+}

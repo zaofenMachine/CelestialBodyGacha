@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { VisualParams } from '../types/celestial';
-import { requestThumbnail } from '../render/thumbnails';
+import { hasCachedThumbnail, requestThumbnail } from '../render/thumbnails';
 
 interface CelestialThumbProps {
   cacheKey: string;
@@ -12,10 +12,35 @@ interface CelestialThumbProps {
 
 export const CelestialThumb: React.FC<CelestialThumbProps> = React.memo(
   ({ cacheKey, visual, size = 200, className = '', alt = '' }) => {
+    const containerRef = useRef<HTMLDivElement>(null);
     const ref = useRef<HTMLCanvasElement>(null);
     const [painted, setPainted] = useState('');
     const key = cacheKey + ':' + size;
+    const [inView, setInView] = useState(
+      () => typeof IntersectionObserver === 'undefined' || hasCachedThumbnail(cacheKey, size),
+    );
+
     useEffect(() => {
+      if (painted === key) return;
+      if (hasCachedThumbnail(cacheKey, size) || typeof IntersectionObserver === 'undefined') {
+        setInView(true);
+        return;
+      }
+      const node = containerRef.current;
+      if (!node) return;
+      const observer = new IntersectionObserver(
+        (entries) => {
+          const visible = entries.some((entry) => entry.isIntersecting);
+          setInView(visible);
+        },
+        { rootMargin: '180px' },
+      );
+      observer.observe(node);
+      return () => observer.disconnect();
+    }, [cacheKey, size, key, painted]);
+
+    useEffect(() => {
+      if (!inView || painted === key) return;
       const controller = new AbortController();
       void requestThumbnail(cacheKey, visual, size, false, controller.signal).then(image => {
         const canvas = ref.current;
@@ -24,12 +49,12 @@ export const CelestialThumb: React.FC<CelestialThumbProps> = React.memo(
         setPainted(key);
       }).catch(() => {});
       return () => controller.abort();
-    }, [cacheKey, visual, size, key]);
+    }, [inView, painted, cacheKey, visual, size, key]);
 
     const [r, g, b] = visual.primaryColor;
     const glow = `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, 0.35)`;
     return (
-      <div className={`relative overflow-hidden bg-[#040711] flex items-center justify-center ${className}`}
+      <div ref={containerRef} className={`relative overflow-hidden bg-[#040711] flex items-center justify-center ${className}`}
         style={{ boxShadow: `inset 0 0 28px ${glow}` }}>
         <canvas ref={ref} width={size} height={size} role="img" aria-label={alt}
           className={`w-full h-full object-cover select-none ${painted === key ? '' : 'invisible'}`} />

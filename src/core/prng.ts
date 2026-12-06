@@ -1,37 +1,51 @@
+import integer from 'big-integer';
+import Long from 'long';
+
 /** Stateless seed derivation. A stream belongs to one purpose (physics, paint, or draws). */
 export type RandomSource = () => number;
-const MASK64 = (1n << 64n) - 1n;
-const STEP = 0x9e3779b97f4a7c15n;
+const STEP = Long.fromString('9e3779b97f4a7c15', true, 16);
+const MIX_A = Long.fromString('bf58476d1ce4e5b9', true, 16);
+const MIX_B = Long.fromString('94d049bb133111eb', true, 16);
+const FNV_OFFSET = Long.fromString('cbf29ce484222325', true, 16);
+const FNV_PRIME = Long.fromString('100000001b3', true, 16);
 const U32 = 0x100000000;
 
-function mix64(x: bigint): bigint {
-  x = ((x ^ (x >> 30n)) * 0xbf58476d1ce4e5b9n) & MASK64;
-  x = ((x ^ (x >> 27n)) * 0x94d049bb133111ebn) & MASK64;
-  return x ^ (x >> 31n);
+function mix64(x: Long): Long {
+  x = x.xor(x.shiftRightUnsigned(30)).multiply(MIX_A);
+  x = x.xor(x.shiftRightUnsigned(27)).multiply(MIX_B);
+  return x.xor(x.shiftRightUnsigned(31));
 }
 
+function wordStream(seed: Long) {
+  let state = seed;
+  return () => mix64(state = state.add(STEP));
+}
+
+// Preserve the native-bigint API for callers that supply a native bigint.
 export function splitMix64(seed: bigint): () => bigint {
-  let state = seed & MASK64;
-  return () => mix64((state = (state + STEP) & MASK64));
+  const next = wordStream(Long.fromString(seed.toString(), true));
+  return () => BigInt(next().toString());
+}
+
+export function seedInteger(hi: number, lo: number) {
+  return integer(hi >>> 0).multiply(U32).add(lo >>> 0);
 }
 
 export function seed64(hi: number, lo: number): bigint {
-  return (BigInt(hi >>> 0) << 32n) | BigInt(lo >>> 0);
+  return BigInt(seedInteger(hi, lo).toString());
 }
 
 export function idHex(hi: number, lo: number): string {
-  return seed64(hi, lo).toString(16).padStart(16, '0').toUpperCase();
+  return (hi >>> 0).toString(16).padStart(8, '0').toUpperCase() + (lo >>> 0).toString(16).padStart(8, '0').toUpperCase();
 }
 
 /** Xoshiro128** with four non-correlated words expanded by SplitMix64. */
 export function createRng(seedHi: number, seedLo: number, salt = 0): RandomSource {
-  const next = splitMix64(seed64(seedHi, seedLo) ^ mix64(BigInt(salt >>> 0)));
-  const first = next(),
-    second = next();
-  let a = Number(first >> 32n),
-    b = Number(first & 0xffffffffn);
-  let c = Number(second >> 32n),
-    d = Number(second & 0xffffffffn);
+  const seed = Long.fromBits(seedLo, seedHi, true);
+  const next = wordStream(seed.xor(mix64(Long.fromBits(salt, 0, true))));
+  const first = next(), second = next();
+  let a = first.high >>> 0, b = first.low >>> 0;
+  let c = second.high >>> 0, d = second.low >>> 0;
   return () => {
     const five = Math.imul(b, 5);
     const result = Math.imul((five << 7) | (five >>> 25), 9);
@@ -48,11 +62,10 @@ export function createRng(seedHi: number, seedLo: number, salt = 0): RandomSourc
 
 export function hashStringToSeed64(input: string): { seedHi: number; seedLo: number; idHex: string } {
   const bytes = new TextEncoder().encode(input.normalize('NFC'));
-  let hash = 0xcbf29ce484222325n;
-  for (const byte of bytes) hash = ((hash ^ BigInt(byte)) * 0x100000001b3n) & MASK64;
-  const mixed = mix64(hash ^ ((BigInt(bytes.length) * STEP) & MASK64));
-  const seedHi = Number(mixed >> 32n),
-    seedLo = Number(mixed & 0xffffffffn);
+  let hash = FNV_OFFSET;
+  for (const byte of bytes) hash = hash.xor(byte).multiply(FNV_PRIME);
+  const mixed = mix64(hash.xor(STEP.multiply(bytes.length)));
+  const seedHi = mixed.high >>> 0, seedLo = mixed.low >>> 0;
   return { seedHi, seedLo, idHex: idHex(seedHi, seedLo) };
 }
 

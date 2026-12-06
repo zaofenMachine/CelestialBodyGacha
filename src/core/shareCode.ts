@@ -1,4 +1,5 @@
-import { seed64 } from './prng';
+import integer from 'big-integer';
+import { seedInteger } from './prng';
 
 export interface BodyIdentity {
   isReal: boolean;
@@ -13,7 +14,7 @@ export type DecodeResult =
   { ok: true; data: BodyIdentity } | { ok: false; error: 'format' | 'checksum' | 'version' };
 
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-const WORD = 0xffffffffn;
+const WORD = 0xffffffff;
 
 export function crc16Ccitt(bytes: Uint8Array): number {
   let crc = 0xffff;
@@ -26,11 +27,11 @@ export function crc16Ccitt(bytes: Uint8Array): number {
 
 // The 109 payload bits are right-aligned in fourteen big-endian bytes.
 // The three leading zero bits belong only to the CRC input.
-function checksum(payload: bigint): number {
+function checksum(payload: integer.BigInteger): number {
   const bytes = new Uint8Array(14);
   for (let i = 13; i >= 0; i--) {
-    bytes[i] = Number(payload & 255n);
-    payload >>= 8n;
+    bytes[i] = payload.and(255).toJSNumber();
+    payload = payload.shiftRight(8);
   }
   return crc16Ccitt(bytes);
 }
@@ -51,13 +52,13 @@ export function encodeShareCode(params: BodyIdentity): string {
     !uint(timeSliceIndex, 15)
   )
     throw new RangeError('Invalid card identity');
-  const header = (1n << 5n) | (BigInt(isReal) << 4n) | (BigInt(Boolean(isFictional)) << 3n);
-  const payload = (header << 100n) | (seed64(seedHi, low) << 36n) | (BigInt(timeSliceIndex) << 32n);
-  let word = (payload << 16n) | BigInt(checksum(payload));
+  const header = 32 | (isReal ? 16 : 0) | (isFictional ? 8 : 0);
+  const payload = integer(header).shiftLeft(100).or(seedInteger(seedHi, low).shiftLeft(36)).or(integer(timeSliceIndex).shiftLeft(32));
+  let word = payload.shiftLeft(16).or(checksum(payload));
   let chars = '';
   for (let i = 0; i < 25; i++) {
-    chars = ALPHABET[Number(word & 31n)] + chars;
-    word >>= 5n;
+    chars = ALPHABET[word.and(31).toJSNumber()] + chars;
+    word = word.shiftRight(5);
   }
   return chars.match(/.{5}/g)!.join('-');
 }
@@ -67,18 +68,18 @@ export function decodeShareCode(code: string): DecodeResult {
   const input = code.trim().toUpperCase().replace(/[IL]/g, '1').replace(/O/g, '0');
   if (!/^(?:[0-9A-HJKMNP-TV-Z]{25}|[0-9A-HJKMNP-TV-Z]{5}(?:-[0-9A-HJKMNP-TV-Z]{5}){4})$/.test(input))
     return { ok: false, error: 'format' };
-  let word = 0n;
-  for (const char of input.replace(/-/g, '')) word = (word << 5n) | BigInt(ALPHABET.indexOf(char));
-  const payload = word >> 16n;
-  if (Number(word & 65535n) !== checksum(payload)) return { ok: false, error: 'checksum' };
-  if (Number(payload >> 105n) !== 1) return { ok: false, error: 'version' };
-  if ((payload >> 100n) & 7n || payload & WORD) return { ok: false, error: 'format' };
-  const isReal = Boolean((payload >> 104n) & 1n);
-  const isFictional = Boolean((payload >> 103n) & 1n);
-  const seedHi = Number((payload >> 68n) & WORD),
-    seedLo = Number((payload >> 36n) & WORD);
+  let word = integer.zero;
+  for (const char of input.replace(/-/g, '')) word = word.shiftLeft(5).or(ALPHABET.indexOf(char));
+  const payload = word.shiftRight(16);
+  if (word.and(65535).toJSNumber() !== checksum(payload)) return { ok: false, error: 'checksum' };
+  const header = payload.shiftRight(100).toJSNumber();
+  if ((header >>> 5) !== 1) return { ok: false, error: 'version' };
+  if ((header & 7) || !payload.and(WORD).isZero()) return { ok: false, error: 'format' };
+  const isReal = !!(header & 16), isFictional = !!(header & 8);
+  const seedHi = payload.shiftRight(68).and(WORD).toJSNumber();
+  const seedLo = payload.shiftRight(36).and(WORD).toJSNumber();
   if ((isReal && isFictional) || ((isReal || isFictional) && !seedLo)) return { ok: false, error: 'format' };
-  const data = { isReal, seedHi, seedLo, timeSliceIndex: Number((payload >> 32n) & 15n) };
+  const data = { isReal, seedHi, seedLo, timeSliceIndex: payload.shiftRight(32).and(15).toJSNumber() };
   if (isFictional) return { ok: true, data: { ...data, isFictional, fictionalCatalogId: seedLo } };
   return { ok: true, data: isReal ? { ...data, realCatalogId: seedLo } : data };
 }

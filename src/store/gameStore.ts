@@ -33,11 +33,13 @@ import {
   type PullInputMode,
   type PullTrackingItem,
 } from '../telemetry';
-import { consumeTrayPack, mergeTray, trayPack } from './tray';
+import { FICTIONAL_CATALOG_MAP } from '../data/fictionalCatalog';
+import { SUBTYPE_MAP } from '../data/taxonomy';
+import { packCards, unpackCards } from './cardArchive';
+import { consumeTrayPack, consumeTrayPacks, mergeTray, planTrayBatchOpen, trayPack } from './tray';
 
 const STORAGE_KEY = 'one_in_10e24_save_v1';
 const BACKUP_STORAGE_KEY = 'one_in_10e24_save_v1_backup';
-const MAX_STORED_CARDS = 1200;
 export const MAX_PACK_ENERGY = 20;
 export const ENERGY_REFILL_MS = 10_000;
 
@@ -231,7 +233,6 @@ function restoreSave(parsed: Partial<PersistedSave> & { gmMode?: unknown }): Per
     fictionalStarterGranted: true,
     xpPips: Array.isArray(safeParsed.xpPips) ? safeParsed.xpPips : [],
   };
-  telemetry.syncIdentity({ visitorId, firstSeenAt, acquisitionSource, telemetryEnabled });
   // Older compact cards have enough identity data to recover historical oceans once.
   if (!Array.isArray(stats.exoticOceanUids)) {
     const exotic = new Set<string>();
@@ -262,57 +263,178 @@ function restoreSave(parsed: Partial<PersistedSave> & { gmMode?: unknown }): Per
     }
   }
   restored.records = upgradedRecords;
-  return { ...restored, ...refilledStock(restored, Date.now()) };
+  return restored;
 }
 
-function parseSavedSlot(raw: string | null): (Partial<PersistedSave> & { gmMode?: unknown }) | null {
-  if (!raw) return null;
+export interface GameSaveSnapshot {
+  revision: number;
+  data: PersistedSave;
+  serialized: string;
+}
+
+export const useSaveHealth = create(() => ({ localFailed: false, hostFailed: false }));
+let currentSnapshot: GameSaveSnapshot | null = null;
+let goodPrimary: string | null = null;
+let mutation = 0;
+type HostSyncHint = 'normal' | 'unverified' | 'reset';
+let hostSyncHint: HostSyncHint = 'normal';
+export const getHostSyncHint = () => hostSyncHint;
+let externalSaveListener: ((snapshot: GameSaveSnapshot, reset: boolean) => void) | null = null;
+
+export function setExternalSaveListener(listener: NonNullable<typeof externalSaveListener>) {
+  externalSaveListener = listener;
+  return () => { if (externalSaveListener === listener) externalSaveListener = null; };
+}
+export const getGameSnapshot = () => currentSnapshot;
+export const getSaveMutation = () => mutation;
+
+function makeSnapshot(data: PersistedSave, revision: number): GameSaveSnapshot {
+  const claims: Record<string, string[]> = {};
+  for (const key of Object.keys(data.claimedMarketClaims).slice(-8)) claims[key] = data.claimedMarketClaims[key];
+  const serialized = JSON.stringify({ ...data, ...packCards(data.cards), claimedMarketClaims: claims, saveRevision: revision });
+  return { data, revision, serialized };
+}
+
+export function sameGameProgress(a: GameSaveSnapshot, b: GameSaveSnapshot): boolean {
+  return (a.revision === b.revision ? a.serialized : makeSnapshot(a.data, b.revision).serialized) === b.serialized;
+}
+
+const uint = (v: number) => Number.isSafeInteger(v) && v >= 0;
+const object = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === 'string');
+
+function validTrayGrant(grant: unknown) {
+  if (!object(grant) || typeof grant.packId !== 'string' || !Object.prototype.hasOwnProperty.call(PACK_CATALOG, grant.packId)) return false;
+  const positive = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n > 0;
+  const validSource = (s: unknown) => s === 'market' || s === 'chest' || s === 'starter';
+  if (!positive(grant.cardCount) || !validSource(grant.source) || (grant.quantity !== undefined && !positive(grant.quantity))) return false;
+  const count = grant.quantity ?? (Array.isArray(grant.cardQueue) ? grant.cardQueue.length : 1);
+  return (grant.cardQueue === undefined || (Array.isArray(grant.cardQueue) && grant.cardQueue.length === count && grant.cardQueue.every(positive))) &&
+    (grant.sourceQueue === undefined || (Array.isArray(grant.sourceQueue) && grant.sourceQueue.length === count && grant.sourceQueue.every(validSource)));
+}
+
+function validIdentity(c: BodyIdentity): boolean {
+  return !!c && typeof c.isReal === 'boolean' && uint(c.seedHi) && c.seedHi <= 0xffffffff &&
+    uint(c.seedLo) && c.seedLo <= 0xffffffff && uint(c.timeSliceIndex) && c.timeSliceIndex < 16 &&
+    !(c.isReal && c.isFictional) && (!c.isReal || REAL_CATALOG_MAP.has(c.realCatalogId ?? c.seedLo)) &&
+    (!c.isFictional || FICTIONAL_CATALOG_MAP.has(c.fictionalCatalogId ?? c.seedLo));
+}
+
+// Validate and migrate without applying the candidate or changing the active visitor.
+export function decodeGameSnapshot(raw: unknown): GameSaveSnapshot | null {
   try {
-    const parsed = JSON.parse(raw) as Partial<PersistedSave> & { gmMode?: unknown };
-    return parsed && parsed.version === 1 ? parsed : null;
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    // These counters and the card list were present in the original v1 format.
+    // A syntactically valid fragment must not be promoted to a fresh, empty game.
+    if (!object(parsed) || parsed.version !== 1 || typeof parsed.level !== 'number' || !uint(parsed.level) ||
+        parsed.level < 1 || typeof parsed.totalPulls !== 'number' || !uint(parsed.totalPulls) ||
+        typeof parsed.xp !== 'number' || !Number.isFinite(parsed.xp) || parsed.xp < 0) return null;
+    const { saveRevision = 0, recoveryWrite: _recovery, localSync: _hint, cardArchive, ...payload } = parsed;
+    if (typeof saveRevision !== 'number' || !uint(saveRevision) || saveRevision >= Number.MAX_SAFE_INTEGER) return null;
+    const cards = unpackCards(payload.cards, cardArchive);
+    if (!cards.every(validIdentity)) return null;
+    for (const key of ['records', 'stats', 'pity', 'claimedMarketClaims', 'trophyCompletedTiers']) {
+      if (payload[key] !== undefined && !object(payload[key])) return null;
+    }
+    if (payload.tray !== undefined && (!Array.isArray(payload.tray) || !payload.tray.every(validTrayGrant))) return null;
+    const data = restoreSave({ ...payload, cards, version: 1 });
+    if (!data.cards.every(c => typeof c.uid === 'string' && !!SUBTYPE_MAP[c.subtype] &&
+        SUBTYPE_MAP[c.subtype].category === c.category && RARITY_ORDER.includes(c.rarity) &&
+        Number.isFinite(c.score) && Number.isFinite(c.obtainedAt) &&
+        (c.customName === undefined || typeof c.customName === 'string') && (c.favorite === undefined || typeof c.favorite === 'boolean'))) return null;
+    if (!uint(data.level) || data.level < 1 || !uint(data.totalPulls) || !uint(data.pendingChests) ||
+        !uint(data.openedChests) || !Number.isFinite(data.xp) || data.xp < 0 ||
+        !strings(data.claimedMarketSlots) || !Object.values(data.claimedMarketClaims).every(strings) ||
+        !Object.values(data.trophyCompletedTiers).every(uint) || !Object.values(data.pity).every(uint) ||
+        !data.xpPips.every(r => RARITY_ORDER.includes(r)) ||
+        (data.language !== 'zh' && data.language !== 'en')) return null;
+    const { namingPrompts, discoveredAnomalies, discoveredCivSparks, exoticOceanUids, ...counts } = data.stats;
+    if (![namingPrompts, discoveredAnomalies, discoveredCivSparks, exoticOceanUids].every(strings) ||
+        !Object.values(counts).every(uint)) return null;
+    if (!Object.values(data.records).every(r => r && validIdentity(r) && Number.isFinite(r.value) &&
+        typeof r.bodyName?.zh === 'string' && typeof r.bodyName.en === 'string')) return null;
+    return makeSnapshot(data, saveRevision);
   } catch {
     return null;
   }
 }
 
-function loadPersisted(): PersistedSave {
-  try {
-    const primary = parseSavedSlot(localStorage.getItem(STORAGE_KEY));
-    const recoveredFromBackup = !primary;
-    const parsed = primary ?? parseSavedSlot(localStorage.getItem(BACKUP_STORAGE_KEY));
-    if (!parsed) return createInitialPersisted();
-    const restored = restoreSave(parsed);
-    const hadLegacyRarity = Array.isArray(parsed.cards) && parsed.cards.some(needsRarityFloorMigration);
-    if (recoveredFromBackup || !parsed.stats?.exoticOceanUids || parsed.fictionalStarterGranted !== true ||
-        !isValidUuid(parsed.visitorId) || 'gmMode' in parsed || hadLegacyRarity ||
-        parsed.tray?.length !== restored.tray.length ||
-        parsed.tray?.some((item, idx) => item.instanceId !== 'tray:' + item.packId || !item.quantity || restored.tray[idx]?.packId !== item.packId)) savePersisted(restored);
-    return restored;
-  } catch {
-    return createInitialPersisted();
-  }
+function getSlot(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function putSlot(key: string, serialized: string): boolean {
+  try { localStorage.setItem(key, serialized); return true; } catch { return false; }
 }
 
-function savePersisted(data: PersistedSave): void {
-  try {
-    // Keep only recent market slots to avoid unbounded growth
-    const trimmedClaims: Record<string, string[]> = {};
-    const keys = Object.keys(data.claimedMarketClaims).slice(-8);
-    for (const k of keys) trimmedClaims[k] = data.claimedMarketClaims[k];
-    const compact: PersistedSave = {
-      ...data,
-      cards: data.cards.slice(0, MAX_STORED_CARDS),
-      claimedMarketClaims: trimmedClaims,
-    };
-    const serialized = JSON.stringify(compact);
-    const prev = localStorage.getItem(STORAGE_KEY);
-    if (prev && prev !== serialized && parseSavedSlot(prev)) {
-      localStorage.setItem(BACKUP_STORAGE_KEY, prev);
+function writeLocal(snapshot: GameSaveSnapshot, mode: 'rotate' | 'repair' | 'reset' = 'rotate') {
+  const previous = getSlot(STORAGE_KEY);
+  const localJson = hostSyncHint === 'normal' ? snapshot.serialized :
+    JSON.stringify({ ...JSON.parse(snapshot.serialized), localSync: hostSyncHint });
+  const primaryOK = putSlot(STORAGE_KEY, localJson);
+  let backupOK = true;
+  if (!primaryOK) {
+    // Only this marker lets a backup supersede a valid legacy primary. An older game
+    // can legitimately write a fresh, unversioned primary during a rolling upgrade.
+    backupOK = putSlot(BACKUP_STORAGE_KEY, JSON.stringify({ ...JSON.parse(localJson), recoveryWrite: true }));
+  } else if (mode === 'reset') {
+    backupOK = putSlot(BACKUP_STORAGE_KEY, localJson);
+  } else if (mode === 'rotate' && previous && previous !== localJson) {
+    if (previous === goodPrimary) {
+      backupOK = putSlot(BACKUP_STORAGE_KEY, previous);
+    } else {
+      const valid = decodeGameSnapshot(previous);
+      const existingBackup = decodeGameSnapshot(getSlot(BACKUP_STORAGE_KEY));
+      if (valid && valid.revision >= (existingBackup?.revision ?? 0)) backupOK = putSlot(BACKUP_STORAGE_KEY, previous);
     }
-    localStorage.setItem(STORAGE_KEY, serialized);
-  } catch {
-    // Ignore storage quota errors gracefully
+  } else if (!previous && !getSlot(BACKUP_STORAGE_KEY)) {
+    backupOK = putSlot(BACKUP_STORAGE_KEY, localJson);
   }
+  goodPrimary = primaryOK ? localJson : null;
+  const failed = !primaryOK || !backupOK;
+  if (useSaveHealth.getState().localFailed !== failed) useSaveHealth.setState({ localFailed: failed });
+}
+
+function activateSave(snapshot: GameSaveSnapshot): PersistedSave {
+  currentSnapshot = snapshot;
+  const data = snapshot.data;
+  telemetry.syncIdentity({
+    visitorId: data.visitorId, firstSeenAt: data.firstSeenAt,
+    acquisitionSource: data.acquisitionSource, telemetryEnabled: data.telemetryEnabled,
+  });
+  return { ...data, ...refilledStock(data, Date.now()) };
+}
+
+function loadPersisted(): PersistedSave {
+  const raw = getSlot(STORAGE_KEY);
+  const primary = decodeGameSnapshot(raw);
+  const backupRaw = getSlot(BACKUP_STORAGE_KEY);
+  const backup = decodeGameSnapshot(backupRaw);
+  const newerBackup = primary && backup && backup.revision > primary.revision &&
+    (primary.revision > 0 || JSON.parse(backupRaw!).recoveryWrite === true);
+  const chosen = !primary || newerBackup ? backup : primary;
+  if (!chosen) {
+    if (raw || backupRaw) useSaveHealth.setState({ localFailed: true });
+    return createInitialPersisted();
+  }
+  const chosenRaw = chosen === primary ? raw! : backupRaw!;
+  const hint = JSON.parse(chosenRaw).localSync;
+  hostSyncHint = hint === 'unverified' || hint === 'reset' ? hint : 'normal';
+  if (primary) goodPrimary = raw;
+  if (chosen !== primary || chosen.serialized !== raw) writeLocal(chosen, 'repair');
+  if (!backup && primary && !putSlot(BACKUP_STORAGE_KEY, goodPrimary ?? chosenRaw)) {
+    useSaveHealth.setState({ localFailed: true });
+  }
+  return activateSave(chosen);
+}
+
+function savePersisted(data: PersistedSave, reset = false, floor = 0): void {
+  const revision = Math.max(Date.now(), Math.max(currentSnapshot?.revision ?? 0, floor) + 1);
+  const snapshot = makeSnapshot(data, revision);
+  currentSnapshot = snapshot;
+  if (reset) hostSyncHint = 'reset';
+  mutation++;
+  writeLocal(snapshot, reset ? 'reset' : 'rotate');
+  externalSaveListener?.(snapshot, reset);
 }
 
 function recordEntry(key: RecordKey, value: number, body: CelestialBody, achievedAt: number): RecordEntry {
@@ -533,6 +655,7 @@ export interface GameStoreState extends Omit<PersistedSave, 'version'> {
 
   // Gameplay actions
   performPull: (packId: PackId, count: number, trayInstanceId?: string | null, pullMode?: PullInputMode) => PullOutcomeItem[];
+  performTrayBatchPull: (packId: PackId, trayInstanceId: string, packCount?: number, pullMode?: PullInputMode) => PullOutcomeItem[];
   performNamingPack: (promptText: string) => PullOutcomeItem;
   claimMarketPack: (packId: PackId, cardCount: number, slotKey: string) => boolean;
   openPendingChest: () => TrayPackItem[];
@@ -646,7 +769,7 @@ function awardProgress(
 function processNewBodies(
   state: GameStoreState,
   bodies: CelestialBody[],
-  source: CompactCardRecord['source'],
+  source: CompactCardRecord['source'] | ReadonlyArray<CompactCardRecord['source']>,
   nextPity: PityState,
   customPrompt?: string,
 ): { patch: Partial<GameStoreState>; outcomes: PullOutcomeItem[]; newToasts: ToastNotice[] } {
@@ -666,8 +789,11 @@ function processNewBodies(
   const outcomes: PullOutcomeItem[] = [];
   const xpAdditions: Array<{ xp: number; rarity: Rarity }> = [];
   const newToasts: ToastNotice[] = [];
+  let nonSharedCount = 0;
 
-  for (const body of bodies) {
+  for (let i = 0; i < bodies.length; i++) {
+    const body = bodies[i];
+    const cardSource: CompactCardRecord['source'] = Array.isArray(source) ? (source[i] ?? 'pack') : source;
     const isNew = !existingUids.has(body.uid);
     const { nextRecords: updatedRecs, broken } = evaluateRecordBreaks(body, nextRecords, now);
     nextRecords = updatedRecs;
@@ -678,7 +804,7 @@ function processNewBodies(
 
     if (isNew) {
       existingUids.add(body.uid);
-      nextCards.unshift(bodyToCompact(body, source, customPrompt));
+      nextCards.unshift(bodyToCompact(body, cardSource, customPrompt));
     }
 
     // Track anomalies & civ sparks
@@ -695,7 +821,7 @@ function processNewBodies(
     }
 
     // Streaks & clock hooks for survey pulls
-    if (source === 'pack' || source === 'market') {
+    if (cardSource === 'pack' || cardSource === 'market') {
       const rIdx = RARITY_ORDER.indexOf(body.rarity);
       if (rIdx >= 2) {
         nextStats.currentSrStreak += 1;
@@ -719,15 +845,16 @@ function processNewBodies(
       if (hour >= 5 && hour < 8) nextStats.dawnPulls += 1;
     }
 
-    if (source === 'naming' && customPrompt) {
+    if (cardSource === 'naming' && customPrompt) {
       const norm = customPrompt.trim().toLowerCase();
       if (norm && !nextStats.namingPrompts.includes(norm)) {
         nextStats.namingPrompts.push(norm);
       }
     }
 
-    if (source !== 'shared') {
+    if (cardSource !== 'shared') {
       xpAdditions.push({ xp: getXpForRarity(body.rarity), rarity: body.rarity });
+      nonSharedCount += 1;
     }
 
     outcomes.push({ body, isNew, brokenRecords: broken });
@@ -736,7 +863,7 @@ function processNewBodies(
   const rewards = awardProgress(state, { cards: nextCards, stats: nextStats }, xpAdditions, newToasts, now);
 
   // Highest rarity toast for pull XP
-  if (bodies.length > 0 && source !== 'shared') {
+  if (bodies.length > 0 && nonSharedCount > 0) {
     const totalXpGained = xpAdditions.reduce((acc, x) => acc + x.xp, 0);
     const best = bodies.reduce((a, b) =>
       RARITY_ORDER.indexOf(b.rarity) > RARITY_ORDER.indexOf(a.rarity) ? b : a,
@@ -755,9 +882,9 @@ function processNewBodies(
   return {
     patch: {
       ...rewards,
-      totalPulls: state.totalPulls + (source === 'shared' ? 0 : bodies.length),
+      totalPulls: state.totalPulls + nonSharedCount,
       pity: nextPity,
-      cards: nextCards.slice(0, MAX_STORED_CARDS),
+      cards: nextCards,
       records: nextRecords,
       stats: nextStats,
     },
@@ -891,6 +1018,58 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       toasts: [...s.toasts.slice(-2), ...newToasts].slice(-4),
     }));
     telemetry.trackPulls(packId, bodies.map(toPullTrack), pullMode);
+    savePersisted(extractPersisted(get()));
+    return outcomes;
+  },
+
+  performTrayBatchPull: (packId, trayInstanceId, packCount, pullMode = 'manual') => {
+    const state = get();
+    const pack = PACK_CATALOG[packId];
+    const now = Date.now();
+    const stock = refilledStock(state, now);
+    const trayItem = state.tray.find(item => item.instanceId === trayInstanceId);
+    if (!pack || !trayItem || trayItem.packId !== packId) return [];
+
+    const plan = planTrayBatchOpen(trayItem);
+    const packsToOpen = packCount ?? plan.packCount;
+    if (!Number.isSafeInteger(packsToOpen) || packsToOpen < 1 || packsToOpen > plan.packCount) {
+      return [];
+    }
+
+    let currentPity = state.pity;
+    const allBodies: CelestialBody[] = [];
+    const cardSources: Array<CompactCardRecord['source']> = [];
+    for (let i = 0; i < packsToOpen; i++) {
+      const countForPack = plan.packCardCounts[i];
+      const packSource = plan.packSources[i];
+      const cardSource: CompactCardRecord['source'] =
+        packSource === 'market' || pack.isMarketOnly ? 'market' : 'pack';
+      const { bodies, nextPity } = rollPack(packId, countForPack, state.level, currentPity, undefined, 'granted');
+      currentPity = nextPity;
+      for (const body of bodies) {
+        allBodies.push(body);
+        cardSources.push(cardSource);
+      }
+    }
+
+    const { patch, outcomes, newToasts } = processNewBodies(
+      state,
+      allBodies,
+      cardSources,
+      currentPity,
+    );
+    const nextTray = consumeTrayPacks(state.tray, trayItem, packsToOpen);
+    const hasRemaining = nextTray.some(item => item.instanceId === trayItem.instanceId);
+
+    set((s) => ({
+      ...patch,
+      ...stock,
+      tray: nextTray,
+      activeTrayInstanceId: hasRemaining ? trayItem.instanceId : null,
+      selectedPackId: hasRemaining ? packId : 'deep_basic',
+      toasts: [...s.toasts.slice(-2), ...newToasts].slice(-4),
+    }));
+    telemetry.trackPulls(packId, allBodies.map(toPullTrack), pullMode, packsToOpen);
     savePersisted(extractPersisted(get()));
     return outcomes;
   },
@@ -1059,7 +1238,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     };
     const isNew = !state.cards.some((c) => c.uid === body.uid);
     const nextCards = isNew
-      ? [bodyToCompact(body, 'shared'), ...state.cards].slice(0, MAX_STORED_CARDS)
+      ? [bodyToCompact(body, 'shared'), ...state.cards]
       : state.cards;
 
     if (hasExoticOcean(body) && !nextStats.exoticOceanUids.includes(body.uid))
@@ -1103,30 +1282,20 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   exportSaveJson: () => JSON.stringify(extractPersisted(get()), null, 2),
 
   importSaveJson: (jsonStr) => {
-    try {
-      const parsed = JSON.parse(jsonStr) as Partial<PersistedSave>;
-      if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.cards)) return false;
-      const merged = restoreSave(parsed);
-      set({
-        ...merged,
-        selectedPackId: 'deep_basic',
-        activeTrayInstanceId: null,
-        recentTrayLandingId: null,
-        selectedCard: null,
-        levelUpModal: null,
-      });
-      savePersisted(merged);
-      return true;
-    } catch {
-      return false;
-    }
+    const snapshot = decodeGameSnapshot(jsonStr);
+    if (!snapshot) return false;
+    const previousRevision = currentSnapshot?.revision ?? 0;
+    const merged = activateSave(snapshot);
+    set({ ...merged, selectedPackId: 'deep_basic', activeTrayInstanceId: null,
+      recentTrayLandingId: null, selectedCard: null, levelUpModal: null });
+    savePersisted(merged, false, previousRevision);
+    return true;
   },
 
   resetSave: () => {
     const fresh = createInitialPersisted();
     bodyCache.clear();
-    localStorage.removeItem(STORAGE_KEY);
-    localStorage.removeItem(BACKUP_STORAGE_KEY);
+    savePersisted(fresh, true);
     set({
       ...fresh,
       recentTrayLandingId: null,
@@ -1140,3 +1309,41 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 }));
 
 export { encodeShareCode, getCurrentMarketSlot };
+
+/** Startup reconciliation adopts the original revision. A manual import is a new local mutation. */
+export function adoptHostSnapshot(snapshot: GameSaveSnapshot) {
+  hostSyncHint = 'normal';
+  const restored = activateSave(snapshot);
+  useGameStore.setState({ ...restored, selectedPackId: 'deep_basic', activeTrayInstanceId: null,
+    recentTrayLandingId: null, selectedCard: null, levelUpModal: null });
+  writeLocal(snapshot);
+}
+
+/** Stamp an explicit conflict choice ahead of both inputs, including a reset made during a read. */
+export function checkpointGameSave(floor: number, alternate?: GameSaveSnapshot) {
+  savePersisted(extractPersisted(useGameStore.getState()), false, floor);
+  if (alternate && goodPrimary && getSlot(STORAGE_KEY) === goodPrimary && !putSlot(BACKUP_STORAGE_KEY, alternate.serialized)) {
+    useSaveHealth.setState({ localFailed: true });
+  }
+  return currentSnapshot!;
+}
+
+export function deferHostComparison() {
+  if (hostSyncHint !== 'normal') return;
+  hostSyncHint = 'unverified';
+  if (currentSnapshot) writeLocal(currentSnapshot, 'repair');
+}
+
+export function acknowledgeHostSave(snapshot: GameSaveSnapshot) {
+  if (hostSyncHint === 'normal' || currentSnapshot?.revision !== snapshot.revision) return;
+  hostSyncHint = 'normal';
+  writeLocal(currentSnapshot, 'repair');
+  const rawBackup = getSlot(BACKUP_STORAGE_KEY);
+  if (!rawBackup) return;
+  try {
+    const { localSync, ...backup } = JSON.parse(rawBackup);
+    if (localSync && backup.saveRevision <= snapshot.revision && !putSlot(BACKUP_STORAGE_KEY, JSON.stringify(backup))) {
+      useSaveHealth.setState({ localFailed: true });
+    }
+  } catch { /* Keep an unreadable backup until it can be replaced by a verified snapshot. */ }
+}

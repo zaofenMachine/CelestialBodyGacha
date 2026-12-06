@@ -344,7 +344,7 @@ export class GameTelemetryClient implements TelemetryClient {
     return this.getIdentity();
   }
 
-  trackPulls(packId: PackId | 'naming_pack', items: readonly PullTrackingItem[], mode: PullInputMode = 'manual'): void {
+  trackPulls(packId: PackId | 'naming_pack', items: readonly PullTrackingItem[], mode: PullInputMode = 'manual', packsOpened = 1): void {
     if (!this.identity.telemetryEnabled || items.length === 0) return;
     try {
       this.markUserActive();
@@ -355,7 +355,7 @@ export class GameTelemetryClient implements TelemetryClient {
       else pulls.manualCount += items.length;
       pulls.byPack[packId] = (pulls.byPack[packId] ?? 0) + items.length;
       if (packId === 'fictional_multiverse') {
-        this.batch.interactions.fictionalPacksOpened += 1;
+        this.batch.interactions.fictionalPacksOpened += Math.max(1, Math.floor(packsOpened));
       }
 
       for (const item of items) {

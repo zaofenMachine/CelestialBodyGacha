@@ -149,7 +149,7 @@ export interface TelemetryClient {
   setEnabled(enabled: boolean): void;
   setLanguage(lang: Language): void;
   syncIdentity(identity: Partial<VisitorIdentity>): VisitorIdentity;
-  trackPulls(packId: PackId | 'naming_pack', items: readonly PullTrackingItem[], mode?: PullInputMode): void;
+  trackPulls(packId: PackId | 'naming_pack', items: readonly PullTrackingItem[], mode?: PullInputMode, packsOpened?: number): void;
   trackDossierOpen(hasLife: boolean): void;
   trackTimelineInteract(): void;
   trackFavorite(added: boolean): void;

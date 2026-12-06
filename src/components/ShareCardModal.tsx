@@ -12,12 +12,31 @@ import {
 import { requestThumbnail } from '../render/thumbnails';
 import { useGameStore } from '../store/gameStore';
 import { telemetry } from '../telemetry';
+import {
+  copyTextReliable,
+  screenshotElementToHeybox,
+  shareCardToHeybox,
+  useHeyboxReady,
+} from '@game-platform';
+
+function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
 
 export const ShareCardModal: React.FC = () => {
   const { language: lang, shareTarget, closeShareModal } = useGameStore();
+  const heyboxReady = useHeyboxReady();
   const [copied, setCopied] = useState(false);
   const [ready, setReady] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [capturing, setCapturing] = useState(false);
+  const [shareError, setShareError] = useState(false);
+  useEffect(() => setShareError(false), [shareTarget]);
 
   const shareCode = useMemo(() => {
     if (!shareTarget) return '';
@@ -80,21 +99,22 @@ export const ShareCardModal: React.FC = () => {
     ctx.fillText(`${shareTarget.rarity} · ${Math.round(shareTarget.score)}`, W - 52, 78);
     ctx.textAlign = 'left';
 
-    // Bake celestial artwork
+    // Render with the panel's aspect ratio so the camera preserves the body's shape.
+    const art = { x: 52, y: 102, width: W - 104, height: 380 };
     let active = true;
     setReady(false);
-    void requestThumbnail(shareTarget.uid, shareTarget.visual, 420, true).then(img => {
+    void requestThumbnail(shareTarget.uid, shareTarget.visual, art, true).then(img => {
       if (!active) return;
       ctx.save();
       ctx.beginPath();
-      ctx.roundRect(52, 102, W - 104, 380, 20);
+      roundedRect(ctx, art.x, art.y, art.width, art.height, 20);
       ctx.clip();
-      ctx.drawImage(img, 52, 102, W - 104, 380);
+      ctx.drawImage(img, art.x, art.y);
       ctx.restore();
       ctx.strokeStyle = 'rgba(255,255,255,0.22)';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(52, 102, W - 104, 380, 20);
+      roundedRect(ctx, art.x, art.y, art.width, art.height, 20);
       ctx.stroke();
       setReady(true);
     }).catch(() => {});
@@ -122,7 +142,7 @@ export const ShareCardModal: React.FC = () => {
     // Survival box
     ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
     ctx.beginPath();
-    ctx.roundRect(52, 602, W - 104, 122, 16);
+    roundedRect(ctx, 52, 602, W - 104, 122, 16);
     ctx.fill();
     ctx.strokeStyle = 'rgba(255,255,255,0.12)';
     ctx.stroke();
@@ -149,7 +169,7 @@ export const ShareCardModal: React.FC = () => {
     // Bottom Share Code & Deterministic Visual Data Matrix (100bcards pixel-matrix inspired)
     ctx.fillStyle = 'rgba(251, 191, 36, 0.1)';
     ctx.beginPath();
-    ctx.roundRect(52, 750, W - 104, 152, 16);
+    roundedRect(ctx, 52, 750, W - 104, 152, 16);
     ctx.fill();
     ctx.strokeStyle = 'rgba(251, 191, 36, 0.45)';
     ctx.stroke();
@@ -193,32 +213,45 @@ export const ShareCardModal: React.FC = () => {
   if (!shareTarget) return null;
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(shareCode);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Fallback copy
-      const ta = document.createElement('textarea');
-      ta.value = shareCode;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
+    const ok = await copyTextReliable(shareCode);
+    if (ok) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     }
   };
 
-  const handleDownloadPng = () => {
+  const handleDownloadPng = async () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    setShareError(false);
+    if (heyboxReady) {
+      if (capturing) return;
+      setCapturing(true);
+      try {
+        const ok = await screenshotElementToHeybox(canvas);
+        setShareError(!ok);
+        if (ok) telemetry.trackShare('png');
+      } finally {
+        setCapturing(false);
+      }
+      return;
+    }
     telemetry.trackShare('png');
     const url = canvas.toDataURL('image/png');
     const a = document.createElement('a');
     a.href = url;
     a.download = `one-in-10e24-${shareTarget.designation.replace(/[^a-zA-Z0-9_-]/g, '_')}.png`;
     a.click();
+  };
+
+  const handleHeyboxShare = async () => {
+    const ok = await shareCardToHeybox({
+      title: `${pickText(shareTarget.name, lang)} · ${shareTarget.rarity} (${Math.round(shareTarget.score)}分)`,
+      desc: `${pickText(SUBTYPE_MAP[shareTarget.subtype].name, lang)} · ${formatCosmicRank(shareTarget.combinedRank, lang)}`,
+      shareCode,
+    });
+    setShareError(!ok);
+    if (ok) telemetry.trackShare('code');
   };
 
   return (
@@ -247,8 +280,7 @@ export const ShareCardModal: React.FC = () => {
           <span>{pickText(UI_STRINGS.shareCard, lang)}</span>
         </div>
 
-        {/* Live Specimen Card Preview */}
-        <div className="rounded-2xl overflow-hidden border border-white/15 bg-black/50 flex justify-center">
+        <div className="rounded-2xl overflow-hidden border border-white/15 bg-[#060913] flex justify-center">
           <canvas ref={canvasRef} className="w-full max-w-[300px] h-auto block" />
         </div>
 
@@ -268,14 +300,29 @@ export const ShareCardModal: React.FC = () => {
             </button>
             <button
               type="button"
-              disabled={!ready}
+              disabled={!ready || capturing}
               onClick={handleDownloadPng}
               className="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white border border-white/15 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Download className="w-4 h-4" />
-              {pickText(UI_STRINGS.downloadPng, lang)}
+              {heyboxReady
+                ? (lang === 'zh' ? '存图/分享卡面' : 'Save Card')
+                : pickText(UI_STRINGS.downloadPng, lang)}
             </button>
           </div>
+          {shareError && <p role="alert" className="text-xs text-amber-200">
+            {lang === 'zh' ? '小黑盒未能完成本次操作，请重试或复制分享码。' : 'Heybox could not complete the action. Retry or copy the share code.'}
+          </p>}
+          {heyboxReady && (
+            <button
+              type="button"
+              onClick={handleHeyboxShare}
+              className="w-full py-2.5 rounded-xl text-xs font-bold bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/40 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Share2 className="w-4 h-4" />
+              {lang === 'zh' ? '直接分享给小黑盒好友' : 'Share to Heybox'}
+            </button>
+          )}
         </div>
       </div>
     </div>

@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import type { LocalizedText } from './types/celestial';
 import { RARITY_COLORS, UI_STRINGS, pickText } from './i18n';
-import { useGameStore, type ActiveTab } from './store/gameStore';
+import { useGameStore, useSaveHealth, type ActiveTab } from './store/gameStore';
 import { StarfieldCanvas } from './components/StarfieldCanvas';
 import { PackOpener } from './components/PackOpener';
 import { MarketView } from './components/MarketView';
@@ -21,6 +21,7 @@ import { LevelOddsModal } from './components/LevelOddsModal';
 import { ShareCardModal } from './components/ShareCardModal';
 import { audioSynth } from './render/audioSynth';
 import { telemetry } from './telemetry';
+import { copyTextReliable, useHeyboxReady } from '@game-platform';
 
 const Collection = lazy(() => import('./components/Collection').then(m => ({ default: m.Collection })));
 const HRDiagram = lazy(() => import('./components/HRDiagram').then(m => ({ default: m.HRDiagram })));
@@ -30,7 +31,6 @@ export const App: React.FC = () => {
   const {
     language: lang,
     muted,
-    telemetryEnabled,
     activeTab,
     selectedCard,
     selectedCardSource,
@@ -42,37 +42,20 @@ export const App: React.FC = () => {
     closeCardDetail,
     toggleFavorite,
     openShareModal,
-    importShareCode,
-    openCardDetail,
     dismissToast,
   } = useGameStore();
+
+  const heyboxReady = useHeyboxReady();
 
   useEffect(() => {
     audioSynth.setMuted(muted);
   }, [muted]);
 
-  // Initialize decoupled local-first telemetry & handle incoming ?code= share links once
+  const { localFailed, hostFailed } = useSaveHealth();
   useEffect(() => {
-    telemetry.init({ language: lang, enabled: telemetryEnabled });
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const code = params.get('code') || params.get('share');
-      if (code && code.trim().length >= 8) {
-        const res = importShareCode(code.trim());
-        if (res.ok) {
-          openCardDetail(res.body, 'shared');
-        }
-        params.delete('code');
-        params.delete('share');
-        const nextQuery = params.toString();
-        const nextUrl = window.location.pathname + (nextQuery ? `?${nextQuery}` : '') + window.location.hash;
-        window.history.replaceState(null, '', nextUrl);
-      }
-    } catch {
-      // Never affect startup on invalid query params
-    }
+    const { language, telemetryEnabled } = useGameStore.getState();
+    telemetry.init({ language, enabled: telemetryEnabled });
     return () => telemetry.destroy();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Auto-dismiss floating toasts
@@ -99,8 +82,11 @@ export const App: React.FC = () => {
       {/* Ambient Starfield & Burst Particle Canvas */}
       <StarfieldCanvas />
 
-      {/* Top-Right Compact Utility Bar (Language Switch + Audio Mute) */}
-      <div className="fixed top-3 right-3 z-40 flex items-center gap-1.5">
+      {/* Compact Utility Bar (Language Switch + Audio Mute); aligns with Heybox top-right capsule on the left */}
+      <div
+        className={`fixed z-40 flex items-center gap-1.5 ${heyboxReady ? 'left-3' : 'right-3'}`}
+        style={{ top: 'var(--hb-utility-top, 12px)' }}
+      >
         <button
           type="button"
           onClick={() => {
@@ -126,7 +112,10 @@ export const App: React.FC = () => {
       </div>
 
       {/* Floating Reward / Trophy / XP Toasts */}
-      <div className="fixed top-16 left-1/2 z-[55] pointer-events-none flex flex-col items-center gap-2">
+      <div
+        className="fixed left-1/2 z-[55] pointer-events-none flex flex-col items-center gap-2"
+        style={{ top: 'calc(var(--hb-content-top, 44px) + 8px)' }}
+      >
         {toasts.map((t) => {
           const c = t.rarity ? RARITY_COLORS[t.rarity].hex : '#fbbf24';
           return (
@@ -142,7 +131,26 @@ export const App: React.FC = () => {
       </div>
 
       {/* Active Main View */}
-      <main className="relative z-10 pt-10 sm:pt-4">
+      <main
+        className="relative z-10"
+        style={{
+          paddingTop: 'var(--hb-content-top, 40px)',
+          paddingBottom: 'var(--hb-safe-bottom, 0px)',
+        }}
+      >
+        {(localFailed || hostFailed) && (
+          <div role="status" className="mx-auto mb-2 max-w-3xl rounded-xl bg-amber-950 px-4 py-2 text-sm text-amber-100">
+            {localFailed && <div>{lang === 'zh' ? '本机存档保护不完整，请复制进度或从图鉴导出备份。' : 'Local save protection is incomplete. Copy your progress or export a backup from the binder.'}</div>}
+            {hostFailed && <div>{lang === 'zh' ? '小黑盒备份尚未同步。请保留本机存档。' : 'Heybox backup is pending. Keep your local save.'}</div>}
+            <button type="button" className="mt-1 underline" onClick={async () => {
+              const store = useGameStore.getState();
+              const copied = await copyTextReliable(store.exportSaveJson());
+              store.pushToast({ kind: 'info', text: copied
+                ? { zh: '完整存档已复制，可另存为 JSON 文件', en: 'Full save copied. Keep it as a JSON file.' }
+                : { zh: '复制失败，请从图鉴导出存档', en: 'Copy failed. Export your save from the binder.' } });
+            }}>{lang === 'zh' ? '复制完整存档' : 'Copy full save'}</button>
+          </div>
+        )}
         {activeTab === 'stage' && <PackOpener />}
         {activeTab === 'market' && <MarketView />}
         <Suspense fallback={<p role="status" className="p-6 text-center text-sm text-slate-400">{lang === 'zh' ? '正在加载观测档案…' : 'Loading the archive…'}</p>}>
@@ -155,7 +163,8 @@ export const App: React.FC = () => {
       {/* Obsidian-Gold Floating Bottom Navigation Dock (100bcards signature ergonomics) */}
       <nav
         aria-label="Primary Navigation"
-        className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 dock-pill rounded-full p-1.5 flex items-center gap-1 max-w-[96vw]"
+        className="primary-dock fixed left-1/2 z-40 dock-pill rounded-full p-1.5 flex items-center gap-1 max-w-[96vw]"
+        style={{ bottom: 'calc(var(--hb-safe-bottom, 0px) + 12px)' }}
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -190,7 +199,11 @@ export const App: React.FC = () => {
           aria-modal="true"
           aria-label={lang === 'zh' ? '3D 档案' : '3D Dossier'}
           onClick={closeCardDetail}
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center px-3 sm:p-5 overflow-y-auto"
+          style={{
+            paddingTop: 'calc(var(--hb-content-top, 16px) + 8px)',
+            paddingBottom: 'calc(var(--hb-safe-bottom, 0px) + 16px)',
+          }}
         >
           <div onClick={(e) => e.stopPropagation()} className="my-auto w-full max-w-[450px]">
             <CelestialCard

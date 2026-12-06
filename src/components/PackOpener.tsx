@@ -6,10 +6,11 @@ import {
   Grid2x2,
   Info,
   Layers,
+  RotateCcw,
   Sparkles,
   Wand2,
 } from 'lucide-react';
-import type { Rarity } from '../types/celestial';
+import type { PackId, Rarity } from '../types/celestial';
 import { RARITY_ORDER } from '../types/celestial';
 import { PACK_CATALOG, getXpRequiredForLevel } from '../core/gacha';
 import { SUBTYPE_MAP } from '../data/taxonomy';
@@ -18,12 +19,30 @@ import { GRID_THUMB_SIZE, requestThumbnail } from '../render/thumbnails';
 import { PackCover } from './PackCover';
 import { RARITY_COLORS, UI_STRINGS, formatTraySummary, pickText } from '../i18n';
 import { ENERGY_REFILL_MS, MAX_PACK_ENERGY, useGameStore, type PullOutcomeItem } from '../store/gameStore';
+import { planTrayBatchOpen } from '../store/tray';
 import { CelestialThumb } from './CelestialThumb';
 import { CelestialCard } from './CelestialCard';
 import { emitFxBurst } from './StarfieldCanvas';
 import { audioSynth } from '../render/audioSynth';
 
 type StagePhase = 'idle' | 'tearing' | 'splash' | 'stack' | 'grid';
+
+type PullAction =
+  | { kind: 'standard'; count: 1 | 10 }
+  | { kind: 'tray-single'; packId: PackId; trayInstanceId: string; cardCount: number }
+  | { kind: 'tray-batch'; packId: PackId; trayInstanceId: string; packCount: number; cardCount: number };
+
+const MAX_PREFETCH_THUMBS = 12;
+
+function gridColumnsClass(cardCount: number): string {
+  if (cardCount === 3 || cardCount === 6 || cardCount === 9) {
+    return 'grid-cols-2 sm:grid-cols-3 md:grid-cols-3';
+  }
+  if (cardCount === 4 || cardCount === 8 || cardCount === 12) {
+    return 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4';
+  }
+  return 'grid-cols-2 sm:grid-cols-3 md:grid-cols-5';
+}
 
 export const PackOpener: React.FC = () => {
   const {
@@ -42,6 +61,7 @@ export const PackOpener: React.FC = () => {
     cards,
     selectPack,
     performPull,
+    performTrayBatchPull,
     openPendingChest,
     setShowOddsModal,
     setShowNamingModal,
@@ -52,8 +72,10 @@ export const PackOpener: React.FC = () => {
 
   const [phase, setPhase] = useState<StagePhase>('idle');
   const [tearProgress, setTearProgress] = useState(0); // 0..1
-  const [pendingCount, setPendingCount] = useState<number>(1);
+  const [pendingAction, setPendingAction] = useState<PullAction | null>(null);
   const [outcomes, setOutcomes] = useState<PullOutcomeItem[]>([]);
+  const [lastOpenedMeta, setLastOpenedMeta] = useState<{ kind: 'standard' | 'tray'; packCount: number } | null>(null);
+  const [preferGridReveal, setPreferGridReveal] = useState(false);
   const [stackIndex, setStackIndex] = useState(0);
   const [splashRarity, setSplashRarity] = useState<Rarity>('N');
   const [chestPopping, setChestPopping] = useState(false);
@@ -78,7 +100,42 @@ export const PackOpener: React.FC = () => {
 
   const activePack = PACK_CATALOG[selectedPackId];
   const activeCardCount = activeTrayItem ? activeTrayItem.cardCount : activePack.cardCount;
+  const activeTrayBatchPlan = useMemo(
+    () => (activeTrayItem ? planTrayBatchOpen(activeTrayItem) : null),
+    [activeTrayItem],
+  );
+  const canBatchOpenTray = Boolean(activeTrayItem && activeTrayBatchPlan && activeTrayBatchPlan.packCount >= 2);
   const canPull = (count: number) => activeTrayItem ? activeTrayItem.cardCount === count : packEnergy >= count;
+  const buildSingleAction = (): PullAction | null => {
+    if (activeTrayItem) {
+      return {
+        kind: 'tray-single',
+        packId: activeTrayItem.packId,
+        trayInstanceId: activeTrayItem.instanceId,
+        cardCount: activeTrayItem.cardCount,
+      };
+    }
+    return packEnergy >= 1 ? { kind: 'standard', count: 1 } : null;
+  };
+  const buildTrayBatchAction = (): PullAction | null => {
+    if (!activeTrayItem || !activeTrayBatchPlan || activeTrayBatchPlan.packCount < 2) return null;
+    return {
+      kind: 'tray-batch',
+      packId: activeTrayItem.packId,
+      trayInstanceId: activeTrayItem.instanceId,
+      packCount: activeTrayBatchPlan.packCount,
+      cardCount: activeTrayBatchPlan.cardCount,
+    };
+  };
+  const canExecuteAction = (action: PullAction | null): boolean => {
+    if (!action) return false;
+    if (action.kind === 'standard') return !activeTrayItem && packEnergy >= action.count;
+    if (!activeTrayItem || activeTrayItem.instanceId !== action.trayInstanceId || activeTrayItem.packId !== action.packId) {
+      return false;
+    }
+    if (action.kind === 'tray-single') return activeTrayItem.cardCount === action.cardCount;
+    return Boolean(activeTrayBatchPlan && action.packCount >= 2 && action.packCount <= activeTrayBatchPlan.packCount);
+  };
   const emptyStock = !activeTrayItem && packEnergy === 0;
   const refillSeconds = Math.min(10, Math.max(0, Math.ceil((lastEnergyRefillAt + ENERGY_REFILL_MS - clock) / 1000)));
 
@@ -106,15 +163,28 @@ export const PackOpener: React.FC = () => {
   }, [phase]);
 
   // Trigger actual pack roll and transition through rarity anticipation splash
-  const executeOpen = (countOverride?: number) => {
-    const count = countOverride ?? activeCardCount;
-    const pulled = performPull(selectedPackId, count, activeTrayItem?.instanceId ?? null);
+  const executeOpen = (actionOverride?: PullAction | null) => {
+    const action = actionOverride ?? pendingAction ?? buildSingleAction();
+    if (!action) {
+      setPhase('idle');
+      setTearProgress(0);
+      setPendingAction(null);
+      return;
+    }
+    const pulled =
+      action.kind === 'tray-batch'
+        ? performTrayBatchPull(action.packId, action.trayInstanceId, action.packCount)
+        : action.kind === 'tray-single'
+          ? performPull(action.packId, action.cardCount, action.trayInstanceId)
+          : performPull('deep_basic', action.count, null);
+    setPendingAction(null);
     if (pulled.length === 0) {
       setPhase('idle');
       setTearProgress(0);
       return;
     }
-    const visibleResults = pulled.length >= 10 ? pulled : pulled.slice(0, 1);
+    const openInGrid = action.kind === 'tray-batch' || pulled.length >= 10;
+    const visibleResults = openInGrid ? pulled.slice(0, MAX_PREFETCH_THUMBS) : pulled.slice(0, 1);
     for (const { body } of visibleResults) {
       void requestThumbnail(body.uid, body.visual, GRID_THUMB_SIZE).catch(() => {});
     }
@@ -127,6 +197,11 @@ export const PackOpener: React.FC = () => {
     const anyRecord = pulled.some((p) => p.brokenRecords.length > 0);
 
     setOutcomes(pulled);
+    setLastOpenedMeta({
+      kind: action.kind === 'standard' ? 'standard' : 'tray',
+      packCount: action.kind === 'tray-batch' ? action.packCount : 1,
+    });
+    setPreferGridReveal(openInGrid);
     setStackIndex(0);
     setSplashRarity(highest);
     setPhase('splash');
@@ -147,16 +222,16 @@ export const PackOpener: React.FC = () => {
     if (splashTimerRef.current) window.clearTimeout(splashTimerRef.current);
     splashTimerRef.current = window.setTimeout(() => {
       audioSynth.playRarityReveal(pulled[0].body.rarity);
-      setPhase(pulled.length >= 10 ? 'grid' : 'stack');
+      setPhase(openInGrid ? 'grid' : 'stack');
     }, splashMs);
   };
 
   // Smooth automated foil tear animation (on single click or Spacebar)
-  const triggerAutoTear = (countOverride?: number) => {
+  const triggerAutoTear = (actionOverride?: PullAction | null) => {
     if (phase !== 'idle' && phase !== 'grid') return;
-    const count = countOverride ?? activeCardCount;
-    if (!canPull(count)) return;
-    setPendingCount(count);
+    const action = actionOverride ?? buildSingleAction();
+    if (!canExecuteAction(action) || !action) return;
+    setPendingAction(action);
     setPhase('tearing');
     audioSynth.startTearSound();
 
@@ -171,7 +246,7 @@ export const PackOpener: React.FC = () => {
         tearFrameRef.current = requestAnimationFrame(step);
       } else {
         audioSynth.stopTearSound();
-        executeOpen(count);
+        executeOpen(action);
       }
     };
     tearFrameRef.current = requestAnimationFrame(step);
@@ -179,7 +254,8 @@ export const PackOpener: React.FC = () => {
 
   // Interactive horizontal drag-to-tear across pack wrapper
   const handlePackPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (phase !== 'idle' || !canPull(activeCardCount)) return;
+    const action = buildSingleAction();
+    if (phase !== 'idle' || !canExecuteAction(action) || !action) return;
     const rect = e.currentTarget.getBoundingClientRect();
     e.currentTarget.setPointerCapture(e.pointerId);
     tearDragRef.current = {
@@ -188,7 +264,7 @@ export const PackOpener: React.FC = () => {
       width: Math.max(160, rect.width * 0.8),
       moved: false,
     };
-    setPendingCount(activeCardCount);
+    setPendingAction(action);
     audioSynth.startTearSound();
   };
 
@@ -221,7 +297,7 @@ export const PackOpener: React.FC = () => {
       if (e.currentTarget.hasPointerCapture(e.pointerId)) {
         e.currentTarget.releasePointerCapture(e.pointerId);
       }
-      executeOpen(pendingCount);
+      executeOpen(pendingAction);
     }
   };
 
@@ -236,13 +312,14 @@ export const PackOpener: React.FC = () => {
 
     if (!wasMoved) {
       // Single click -> crisp auto-tear!
-      triggerAutoTear(activeCardCount);
+      triggerAutoTear(buildSingleAction());
     } else if (tearProgress >= 0.52) {
       // Finish tear automatically past halfway
-      executeOpen(pendingCount);
+      executeOpen(pendingAction);
     } else {
       // Spring seal back
       setTearProgress(0);
+      setPendingAction(null);
       setPhase('idle');
     }
   };
@@ -251,7 +328,7 @@ export const PackOpener: React.FC = () => {
     if (phase !== 'splash') return;
     if (splashTimerRef.current) window.clearTimeout(splashTimerRef.current);
     if (outcomes[0]) audioSynth.playRarityReveal(outcomes[0].body.rarity);
-    setPhase(outcomes.length >= 10 ? 'grid' : 'stack');
+    setPhase(preferGridReveal || outcomes.length >= 10 ? 'grid' : 'stack');
   };
 
   // Multi-card stack flick/advance mechanics (100bcards feel!)
@@ -364,18 +441,35 @@ export const PackOpener: React.FC = () => {
     );
   }, [outcomes]);
 
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [phase]);
+
   const stockPanel = (
     <>
-      <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-sky-200">
-        <span>{lang === 'zh' ? '基础巡天能量' : 'Survey energy'} <b className="font-mono-sci">{packEnergy + ' / ' + MAX_PACK_ENERGY}</b></span>
-        {emptyStock && <span className="font-mono-sci">{lang === 'zh' ? '下次自动补给' : 'Next refill'} 00:{String(refillSeconds).padStart(2, '0')}</span>}
+      <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 text-[11px] sm:text-xs text-sky-200">
+        <span className="text-slate-400 inline-flex items-center gap-1">
+          <Sparkles className="w-3 h-3 text-amber-300 shrink-0" />
+          {pickText(UI_STRINGS.tearHint, lang)}
+        </span>
+        <span className="text-slate-600 hidden min-[360px]:inline">·</span>
+        <span className="whitespace-nowrap">
+          {activeTrayItem
+            ? (lang === 'zh'
+                ? <>当前卡槽余 <b className="font-mono-sci">{activeTrayItem.quantity}</b> 包 · 本包 {activeCardCount} 张</>
+                : <>Tray stack <b className="font-mono-sci">{activeTrayItem.quantity}</b> left · {activeCardCount} {activeCardCount === 1 ? 'card' : 'cards'} next</>)
+            : (lang === 'zh'
+                ? <>基础巡天能量 <b className="font-mono-sci">{packEnergy + ' / ' + MAX_PACK_ENERGY}</b></>
+                : <>Survey energy <b className="font-mono-sci">{packEnergy + ' / ' + MAX_PACK_ENERGY}</b></>)}
+        </span>
+        {emptyStock && <span className="font-mono-sci whitespace-nowrap">{lang === 'zh' ? '下次自动补给' : 'Next refill'} 00:{String(refillSeconds).padStart(2, '0')}</span>}
       </div>
       {emptyStock && (
-        <div className="mt-2 flex flex-wrap justify-center gap-2 text-xs">
-          <button type="button" onClick={() => setActiveTab('market')} className="rounded-full border border-sky-400/40 bg-sky-950 px-3 py-2 text-sky-200 cursor-pointer">
+        <div className="mt-1.5 flex flex-wrap justify-center gap-2 text-xs">
+          <button type="button" onClick={() => setActiveTab('market')} className="rounded-full border border-sky-400/40 bg-sky-950 px-3 py-1.5 text-sky-200 cursor-pointer">
             {lang === 'zh' ? '前往星域市场免费领包' : 'Claim a free market pack'}
           </button>
-          <button type="button" disabled={pendingChests <= 0} onClick={handleChestClick} className="rounded-full border border-amber-400/40 bg-amber-950 px-3 py-2 text-amber-200 cursor-pointer disabled:opacity-40">
+          <button type="button" disabled={pendingChests <= 0} onClick={handleChestClick} className="rounded-full border border-amber-400/40 bg-amber-950 px-3 py-1.5 text-amber-200 cursor-pointer disabled:opacity-40">
             {lang === 'zh' ? '一键领取补给箱' : 'Claim all chests'} ({pendingChests})
           </button>
         </div>
@@ -383,38 +477,53 @@ export const PackOpener: React.FC = () => {
     </>
   );
 
+  const isIdle = phase === 'idle' || phase === 'tearing';
+
   return (
-    <div className={`relative w-full max-w-5xl mx-auto flex flex-col items-center pt-2 px-3 sm:px-6 min-h-[calc(100vh-88px)] ${phase === 'stack' ? 'pb-[72px]' : 'pb-28'}`}>
-      {/* Top Observatory Title + Level Pips + Supply Chest (100bcards signature header) */}
-      {phase !== 'stack' && <header className="w-full flex flex-col items-center text-center mb-4">
+    <div
+      className={`relative w-full max-w-5xl mx-auto flex flex-col items-center px-2.5 sm:px-6 ${
+        phase === 'stack'
+          ? 'pt-0.5 pb-[76px]'
+          : phase === 'grid'
+            ? 'pt-0.5 pb-0 overflow-hidden'
+            : 'pt-0.5 sm:pt-2 pb-[74px] sm:pb-28 justify-between'
+      }`}
+      style={
+        isIdle
+          ? { minHeight: 'calc(100dvh - var(--hb-content-top, 40px) - var(--hb-safe-bottom, 0px))' }
+          : undefined
+      }
+    >
+      {/* Top Observatory Title + Level Pips + Supply Chest (compact single-row on mobile) */}
+      {isIdle && <header className="w-full shrink-0 flex flex-col items-center text-center mb-1 sm:mb-3">
         <div className="flex items-center gap-2">
-          <h1 className="text-2xl sm:text-4xl font-black tracking-tight bg-gradient-to-r from-amber-200 via-white to-sky-200 bg-clip-text text-transparent">
+          <h1 className="text-xl sm:text-4xl font-black tracking-tight bg-gradient-to-r from-amber-200 via-white to-sky-200 bg-clip-text text-transparent leading-tight">
             {pickText(UI_STRINGS.appTitle, lang)}
           </h1>
         </div>
-        <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-lg">
+        <p className="hidden sm:block text-sm text-slate-400 mt-1 max-w-lg">
           {pickText(UI_STRINGS.appSubtitle, lang)}
         </p>
 
-        {/* Rarity-Colored XP Pip Bar + Odds Info + Supply Chest */}
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-2.5 px-3.5 py-2 rounded-2xl glass-panel">
+        {/* Rarity-Colored XP Pip Bar + Odds Info + Supply Chest (always 1 single line) */}
+        <div className="mt-1.5 sm:mt-3 flex flex-nowrap items-center justify-center gap-1.5 sm:gap-2.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-2xl glass-panel max-w-full">
           <button
             type="button"
             onClick={() => {
               audioSynth.playHoverTick();
               setShowOddsModal(true);
             }}
-            className="flex items-center gap-1.5 text-xs font-bold text-amber-200 hover:text-white transition-colors cursor-pointer"
+            className="flex items-center gap-1 sm:gap-1.5 text-xs font-bold text-amber-200 hover:text-white transition-colors cursor-pointer shrink-0"
           >
-            <span className="font-mono-sci px-2 py-0.5 rounded-lg bg-amber-400/15 border border-amber-300/35">
+            <span className="font-mono-sci px-1.5 sm:px-2 py-0.5 rounded-lg bg-amber-400/15 border border-amber-300/35 whitespace-nowrap">
               Lv.{level}
             </span>
-            <Info className="w-3.5 h-3.5 text-slate-400" />
+            <Info className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           </button>
 
           {/* Individual Rarity-Tinted Rounded Pips */}
           <div
-            className="flex items-center gap-1"
+            className="flex items-center gap-[3px] sm:gap-1 min-w-0"
             title={`EXP ${xp} / ${xpRequired}`}
           >
             {Array.from({ length: visiblePipSlots }).map((_, idx) => {
@@ -424,7 +533,7 @@ export const PackOpener: React.FC = () => {
               return (
                 <span
                   key={idx}
-                  className="w-2.5 h-2 rounded-full transition-all duration-300"
+                  className="w-1.5 h-1.5 sm:w-2.5 sm:h-2 rounded-full transition-all duration-300 shrink-0"
                   style={{
                     backgroundColor: isFilled ? color : 'rgba(148, 163, 184, 0.18)',
                     boxShadow: isFilled ? `0 0 8px ${color}88` : 'none',
@@ -434,7 +543,7 @@ export const PackOpener: React.FC = () => {
             })}
           </div>
 
-          <span className="font-mono-sci text-[11px] text-slate-400">
+          <span className="font-mono-sci text-[10px] sm:text-[11px] text-slate-400 whitespace-nowrap shrink-0">
             {xp}/{xpRequired}
           </span>
 
@@ -445,7 +554,7 @@ export const PackOpener: React.FC = () => {
             disabled={pendingChests <= 0}
             aria-label={pickText(UI_STRINGS.chestReady, lang)}
             title={pickText(UI_STRINGS.chestReady, lang)}
-            className={`relative flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold border transition-all ${
+            className={`relative flex items-center gap-1 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-xl text-xs font-semibold border transition-all shrink-0 ${
               pendingChests > 0
                 ? 'bg-gradient-to-r from-amber-500/30 to-orange-500/30 border-amber-300/65 text-amber-100 cursor-pointer hover:scale-105 shadow-[0_0_20px_rgba(251,191,36,0.35)]'
                 : 'bg-slate-900/50 border-white/8 text-slate-500 cursor-default'
@@ -459,7 +568,7 @@ export const PackOpener: React.FC = () => {
             )}
           </button>
 
-          <span className="hidden sm:inline font-mono-sci text-[11px] text-slate-400 pl-1 border-l border-white/10">
+          <span className="hidden sm:inline font-mono-sci text-[11px] text-slate-400 pl-1 border-l border-white/10 whitespace-nowrap">
             {pickText(UI_STRINGS.packsOpened, lang)} {totalPulls}
           </span>
         </div>
@@ -468,10 +577,10 @@ export const PackOpener: React.FC = () => {
       {/* ====================================================================
           PHASE: IDLE / TEARING — 3D Foil Cosmic Booster Pack Stage
          ==================================================================== */}
-      {(phase === 'idle' || phase === 'tearing') && (
-        <div className="w-full flex flex-col items-center">
+      {isIdle && (
+        <div className="w-full flex-1 flex flex-col items-center justify-evenly gap-2 sm:gap-3">
           {/* Center 3D Pack Stage */}
-          <div className="pack-stage-perspective relative flex flex-col items-center justify-center my-2 sm:my-4">
+          <div className="pack-stage-perspective relative flex flex-col items-center justify-center my-0.5 sm:my-2">
             {/* Volumetric Light Beams erupting from tear slit */}
             <div
               className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[300px] h-[220px] flex justify-center gap-4 transition-opacity duration-150"
@@ -501,6 +610,7 @@ export const PackOpener: React.FC = () => {
                 tearDragRef.current.active = false;
                 audioSynth.stopTearSound();
                 setTearProgress(0);
+                setPendingAction(null);
                 setPhase('idle');
               }}
               role="button"
@@ -509,14 +619,16 @@ export const PackOpener: React.FC = () => {
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  triggerAutoTear(activeCardCount);
+                  triggerAutoTear(buildSingleAction());
                 }
               }}
               aria-label={pickText(activePack.name, lang)}
-              className={`pack-3d-shell relative w-[238px] sm:w-[266px] h-[346px] sm:h-[382px] select-none touch-none cursor-grab active:cursor-grabbing ${
+              className={`pack-3d-shell relative w-auto select-none touch-none cursor-grab active:cursor-grabbing ${
                 phase === 'tearing' ? 'pack-tearing' : ''
               }`}
               style={{
+                height: 'clamp(210px, calc(100dvh - var(--hb-content-top, 40px) - var(--hb-safe-bottom, 0px) - 384px), 392px)',
+                aspectRatio: '266 / 382',
                 transform:
                   phase === 'tearing'
                     ? `scale(${1 + tearProgress * 0.05}) rotateZ(${-tearProgress * 2.5}deg)`
@@ -525,7 +637,7 @@ export const PackOpener: React.FC = () => {
             >
               {/* Tearable Crimped Top Foil Strip that curls away as --tear increases */}
               <div
-                className="pack-crimp-top absolute top-0 left-0 right-0 h-9 rounded-t-xl z-30 border-b border-dashed border-white/40 origin-right overflow-hidden flex items-center justify-between px-3"
+                className="pack-crimp-top absolute top-0 left-0 right-0 h-8 sm:h-9 rounded-t-xl z-30 border-b border-dashed border-white/40 origin-right overflow-hidden flex items-center justify-between px-3"
                 style={{
                   backgroundColor: activePack.accentGradient[0],
                   transform: `translateX(${tearProgress * 78}px) translateY(${-tearProgress * 44}px) rotateZ(${
@@ -539,13 +651,19 @@ export const PackOpener: React.FC = () => {
                   TEAR ▸▸▸
                 </span>
                 <span className="font-mono-sci text-[10px] font-bold bg-black/45 text-white px-2 py-0.5 rounded-full">
-                  {activeCardCount} {lang === 'zh' ? '张' : '×'}
+                  {phase === 'tearing' && pendingAction?.kind === 'tray-batch'
+                    ? (lang === 'zh'
+                        ? `${pendingAction.packCount} 包 · ${pendingAction.cardCount} 张`
+                        : `${pendingAction.packCount}× · ${pendingAction.cardCount}`)
+                    : phase === 'tearing' && pendingAction?.kind === 'standard' && pendingAction.count === 10
+                      ? (lang === 'zh' ? '10 张' : '10 ×')
+                      : `${activeCardCount} ${lang === 'zh' ? '张' : '×'}`}
                 </span>
               </div>
 
               {/* Inner glowing tear slit visible underneath top strip */}
               <div
-                className="absolute top-7 left-1 right-1 h-4 z-10 rounded-full blur-[4px] transition-opacity"
+                className="absolute top-6 sm:top-7 left-1 right-1 h-4 z-10 rounded-full blur-[4px] transition-opacity"
                 style={{
                   opacity: Math.min(1, tearProgress * 1.8),
                   background: `linear-gradient(90deg, ${activePack.foilTint}, #ffffff, ${activePack.foilTint})`,
@@ -554,7 +672,7 @@ export const PackOpener: React.FC = () => {
 
               {/* Main Foil Pack Body */}
               <div
-                className="absolute top-8 bottom-0 left-0 right-0 rounded-b-2xl overflow-hidden border border-white/25 shadow-[0_24px_60px_rgba(0,0,0,0.75)] flex flex-col items-center justify-between pt-5 pb-6 px-4"
+                className="absolute top-7 sm:top-8 bottom-0 left-0 right-0 rounded-b-2xl overflow-hidden border border-white/25 shadow-[0_24px_60px_rgba(0,0,0,0.75)] flex flex-col items-center justify-between pt-3 pb-4 sm:pt-5 sm:pb-6 px-2.5 sm:px-4"
                 style={{
                   background: `linear-gradient(155deg, ${activePack.accentGradient[0]} 0%, ${activePack.accentGradient[1]} 52%, ${activePack.accentGradient[2]} 100%)`,
                 }}
@@ -563,15 +681,15 @@ export const PackOpener: React.FC = () => {
                 <div className="pack-foil-sheen absolute inset-0 pointer-events-none z-20" />
 
                 {/* Subtle observatory reticle ring behind emblem */}
-                <div className="pointer-events-none absolute top-[43%] left-1/2 -translate-x-1/2 -translate-y-1/2 w-44 h-44 rounded-full border border-white/15 border-dashed" />
+                <div className="pointer-events-none absolute top-[44%] left-1/2 -translate-x-1/2 -translate-y-1/2 w-[66%] aspect-square rounded-full border border-white/15 border-dashed" />
 
                 {/* Top subtitle pill */}
-                <div className="relative z-10 font-mono-sci text-[10px] tracking-widest uppercase px-2.5 py-0.5 rounded-full bg-black/35 border border-white/20 text-white/90">
+                <div className="relative z-10 font-mono-sci text-[9px] sm:text-[10px] tracking-wider sm:tracking-widest uppercase px-2 sm:px-2.5 py-0.5 rounded-full bg-black/35 border border-white/20 text-white/90 max-w-full truncate">
                   {pickText(activePack.subtitle, lang)}
                 </div>
 
                 {/* Procedural Celestial Sphere Preview Emblem */}
-                <div className="relative z-10 w-32 h-32 sm:w-36 sm:h-36 rounded-full p-1 bg-gradient-to-br from-white/35 via-white/10 to-transparent shadow-[0_0_40px_rgba(255,255,255,0.22)]">
+                <div className="relative z-10 w-[54%] aspect-square rounded-full p-1 bg-gradient-to-br from-white/35 via-white/10 to-transparent shadow-[0_0_40px_rgba(255,255,255,0.22)]">
                   <PackCover
                     packId={selectedPackId}
                     size={220}
@@ -581,11 +699,11 @@ export const PackOpener: React.FC = () => {
                 </div>
 
                 {/* Pack Name & Rarity Indicators */}
-                <div className="relative z-10 text-center space-y-2 w-full">
-                  <div className="text-xl sm:text-2xl font-black text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)]">
+                <div className="relative z-10 text-center space-y-1 sm:space-y-2 w-full">
+                  <div className="text-base sm:text-2xl font-black text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)] leading-tight truncate">
                     {pickText(activePack.name, lang)}
                   </div>
-                  <div className="flex items-center justify-center gap-1.5">
+                  <div className="flex items-center justify-center gap-1 sm:gap-1.5">
                     {RARITY_ORDER.map((r) => {
                       const minIdx = activePack.minRarity
                         ? RARITY_ORDER.indexOf(activePack.minRarity)
@@ -607,83 +725,110 @@ export const PackOpener: React.FC = () => {
                 </div>
 
                 {/* Bottom Crimp */}
-                <div className="pack-crimp-bottom absolute bottom-0 left-0 right-0 h-5 border-t border-white/20 opacity-85" />
+                <div className="pack-crimp-bottom absolute bottom-0 left-0 right-0 h-4 sm:h-5 border-t border-white/20 opacity-85" />
               </div>
             </div>
 
             {/* Grounded Floating Pack Shadow */}
             <div
-              className="mt-5 w-44 h-4 rounded-full bg-black/70 blur-md"
+              className="mt-1.5 sm:mt-4 w-32 sm:w-44 h-2.5 sm:h-4 rounded-full bg-black/70 blur-md"
               style={{ animation: 'shadowPulse 5.2s ease-in-out infinite' }}
             />
-
-            {/* Tear Progress / Hint */}
-            <p className="mt-2 text-xs text-slate-400 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-              {pickText(UI_STRINGS.tearHint, lang)}
-            </p>
           </div>
 
-          {stockPanel}
+          <div className="w-full flex flex-col items-center">
+            {stockPanel}
 
-          {/* Primary Pull Action Buttons */}
-          <div className="flex flex-wrap items-center justify-center gap-3 mt-3">
-            <button
-              type="button"
-              disabled={phase !== 'idle' || !canPull(activeCardCount)}
-              onClick={() => triggerAutoTear(activeCardCount)}
-              className="disabled:opacity-40 disabled:cursor-not-allowed dock-pill px-6 py-3 rounded-full text-sm font-bold text-amber-100 hover:text-white hover:scale-[1.03] active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
-            >
-              <Sparkles className="w-4 h-4 text-amber-300" />
-              {activeTrayItem
-                ? lang === 'zh' ? `开启卡槽包 ×1（余 ${activeTrayItem.quantity} 包）` : `Open Tray Pack ×1 (${activeTrayItem.quantity} left)`
-                : pickText(UI_STRINGS.singlePull, lang)}
-            </button>
-
-            {!activeTrayItem && activePack.allowTenPull && (
+            {/* Primary Pull Action Buttons */}
+            <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-3 mt-2 sm:mt-3 w-full max-w-md sm:max-w-none">
               <button
                 type="button"
-                disabled={!canPull(10) || phase === 'tearing'}
-                onClick={() => triggerAutoTear(10)}
-                className="disabled:opacity-40 disabled:cursor-not-allowed px-6 py-3 rounded-full text-sm font-bold bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 text-slate-950 shadow-[0_10px_28px_rgba(251,191,36,0.35)] hover:brightness-110 hover:scale-[1.03] active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
+                disabled={phase !== 'idle' || !canPull(activeCardCount)}
+                onClick={() => triggerAutoTear(buildSingleAction())}
+                className="disabled:opacity-40 disabled:cursor-not-allowed dock-pill px-3.5 sm:px-6 py-2.5 sm:py-3 rounded-full text-xs sm:text-sm font-bold text-amber-100 hover:text-white hover:scale-[1.03] active:scale-95 transition-all flex items-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap"
               >
-                <Layers className="w-4 h-4" />
-                {pickText(UI_STRINGS.tenPull, lang)}
+                <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0" />
+                {activeTrayItem
+                  ? canBatchOpenTray
+                    ? (lang === 'zh' ? '单开 1 包' : 'Open ×1')
+                    : (lang === 'zh' ? `开启卡槽包 ×1（${activeCardCount} 张）` : `Open Pack ×1 (${activeCardCount})`)
+                  : pickText(UI_STRINGS.singlePull, lang)}
               </button>
-            )}
 
-            <button
-              type="button"
-              onClick={() => {
-                audioSynth.playHoverTick();
-                setShowNamingModal(true);
-              }}
-              className="px-4 py-3 rounded-full text-xs sm:text-sm font-semibold bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-400/40 text-fuchsia-200 transition-all flex items-center gap-1.5 cursor-pointer"
-            >
-              <Wand2 className="w-4 h-4" />
-              {pickText(UI_STRINGS.namingPackBtn, lang)}
-            </button>
+              {activeTrayItem && canBatchOpenTray && activeTrayBatchPlan && (
+                <button
+                  type="button"
+                  disabled={phase !== 'idle'}
+                  onClick={() => triggerAutoTear(buildTrayBatchAction())}
+                  title={
+                    lang === 'zh'
+                      ? `一次开启 ${activeTrayBatchPlan.packCount} 包（共 ${activeTrayBatchPlan.cardCount} 张，每包卡数不变，当前余 ${activeTrayItem.quantity} 包）`
+                      : `Open ${activeTrayBatchPlan.packCount} packs at once (${activeTrayBatchPlan.cardCount} cards total, ${activeTrayItem.quantity} packs in stack)`
+                  }
+                  className="disabled:opacity-40 disabled:cursor-not-allowed px-3.5 sm:px-6 py-2.5 sm:py-3 rounded-full text-xs sm:text-sm font-bold bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 text-slate-950 shadow-[0_10px_28px_rgba(251,191,36,0.35)] hover:brightness-110 hover:scale-[1.03] active:scale-95 transition-all flex items-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap"
+                >
+                  <Layers className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  {activeTrayBatchPlan.packCount === 10 && activeTrayBatchPlan.cardCount === 10
+                    ? (lang === 'zh' ? '十连开包 · 10 张' : 'Open ×10 · 10')
+                    : activeTrayBatchPlan.opensAll
+                      ? (lang === 'zh'
+                          ? `全开 ${activeTrayBatchPlan.packCount} 包 · ${activeTrayBatchPlan.cardCount} 张`
+                          : `Open All ${activeTrayBatchPlan.packCount} · ${activeTrayBatchPlan.cardCount}`)
+                      : (lang === 'zh'
+                          ? `连开 ${activeTrayBatchPlan.packCount} 包 · ${activeTrayBatchPlan.cardCount} 张`
+                          : `Open ×${activeTrayBatchPlan.packCount} · ${activeTrayBatchPlan.cardCount}`)}
+                </button>
+              )}
+
+              {!activeTrayItem && activePack.allowTenPull && (
+                <button
+                  type="button"
+                  disabled={!canPull(10) || phase === 'tearing'}
+                  onClick={() => triggerAutoTear({ kind: 'standard', count: 10 })}
+                  className="disabled:opacity-40 disabled:cursor-not-allowed px-3.5 sm:px-6 py-2.5 sm:py-3 rounded-full text-xs sm:text-sm font-bold bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 text-slate-950 shadow-[0_10px_28px_rgba(251,191,36,0.35)] hover:brightness-110 hover:scale-[1.03] active:scale-95 transition-all flex items-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap"
+                >
+                  <Layers className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  {pickText(UI_STRINGS.tenPull, lang)}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  audioSynth.playHoverTick();
+                  setShowNamingModal(true);
+                }}
+                className="px-3 sm:px-4 py-2.5 sm:py-3 rounded-full text-xs sm:text-sm font-semibold bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-400/40 text-fuchsia-200 transition-all flex items-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <Wand2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                {pickText(UI_STRINGS.namingPackBtn, lang)}
+              </button>
+            </div>
           </div>
 
           {/* Specialty Pack Tray (#tray — Supply Chest & Sector Market packs!) */}
           {tray.length > 0 && (
-            <div className="w-full max-w-2xl mt-5">
-              <div className="flex items-center justify-between px-1 mb-2">
-                <span className="text-[11px] uppercase tracking-wider text-amber-200/90 font-semibold flex items-center gap-1.5">
-                  <Gift className="w-3.5 h-3.5" />
-                  {formatTraySummary(tray, lang)}
+            <div className="w-full max-w-2xl">
+              <div className="flex items-center justify-between gap-2 px-1 mb-1.5 sm:mb-2">
+                <span className="text-[11px] uppercase tracking-wider text-amber-200/90 font-semibold flex items-center gap-1.5 min-w-0 truncate">
+                  <Gift className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{formatTraySummary(tray, lang)}</span>
                 </span>
                 {activeTrayItem && (
                   <button
                     type="button"
-                    onClick={() => selectPack('deep_basic', null)}
-                    className="text-[11px] text-slate-400 hover:text-white cursor-pointer"
+                    onClick={() => {
+                      audioSynth.playHoverTick();
+                      selectPack('deep_basic', null);
+                    }}
+                    className="shrink-0 px-3 py-1.5 rounded-full text-xs font-bold bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/55 text-sky-100 shadow-[0_0_16px_rgba(56,189,248,0.22)] flex items-center gap-1.5 cursor-pointer whitespace-nowrap active:scale-95 transition-all"
                   >
+                    <RotateCcw className="w-3.5 h-3.5 text-sky-300 shrink-0" />
                     {lang === 'zh' ? '切换回常驻卡包' : 'Switch to Standard Packs'}
                   </button>
                 )}
               </div>
-              <div className="flex gap-2.5 overflow-x-auto pb-2 px-1">
+              <div className="flex gap-2 sm:gap-2.5 overflow-x-auto pb-1.5 px-1">
                 {tray.map((item, idx) => {
                   const pDef = PACK_CATALOG[item.packId];
                   const isSel = activeTrayInstanceId === item.instanceId;
@@ -699,7 +844,7 @@ export const PackOpener: React.FC = () => {
                         selectPack(item.packId, item.instanceId);
                       }}
                       style={{ '--ph': `${idx * 0.45}s` } as React.CSSProperties}
-                      className={`mini-pack-sway shrink-0 rounded-xl p-2.5 w-36 text-left border transition-all cursor-pointer ${
+                      className={`mini-pack-sway shrink-0 rounded-xl px-2.5 py-2 sm:p-2.5 w-32 sm:w-36 text-left border transition-all cursor-pointer ${
                         isSel
                           ? 'border-amber-300 bg-amber-400/15 shadow-[0_0_20px_rgba(251,191,36,0.28)]'
                           : 'border-white/12 bg-slate-900/75 hover:border-white/30'
@@ -719,7 +864,16 @@ export const PackOpener: React.FC = () => {
                         {pickText(pDef.name, lang)}
                       </div>
                       <div className="text-[10px] text-slate-400 truncate mt-0.5">
-                        {lang === 'zh' ? `每包 ${item.cardCount} 张` : `${item.cardCount} ${item.cardCount === 1 ? 'card' : 'cards'} per pack`}
+                        {(() => {
+                          const minCards = item.cardQueue ? Math.min(...item.cardQueue) : item.cardCount;
+                          const maxCards = item.cardQueue ? Math.max(...item.cardQueue) : item.cardCount;
+                          if (minCards !== maxCards) {
+                            return lang === 'zh' ? `每包 ${minCards}–${maxCards} 张` : `${minCards}–${maxCards} cards / pack`;
+                          }
+                          return lang === 'zh'
+                            ? `每包 ${item.cardCount} 张`
+                            : `${item.cardCount} ${item.cardCount === 1 ? 'card' : 'cards'} per pack`;
+                        })()}
                       </div>
                     </button>
                   );
@@ -801,9 +955,9 @@ export const PackOpener: React.FC = () => {
           PHASE: STACK — Tactile Flick-to-Swipe Card Stack with Starry Back
          ==================================================================== */}
       {phase === 'stack' && currentOutcome && (
-        <div className="w-full flex flex-col items-center mt-1">
+        <div className="w-full flex flex-col items-center">
           {/* Progress Pill + Grid Switcher */}
-          <div className="flex items-center gap-3 mb-3">
+          <div className="flex items-center gap-3 mb-2">
             <span className="font-mono-sci text-xs text-slate-300 px-3 py-1 rounded-full bg-slate-900/80 border border-white/12">
               {stackIndex + 1} / {outcomes.length}
             </span>
@@ -868,7 +1022,7 @@ export const PackOpener: React.FC = () => {
           </div>
 
           {/* 100bcards-style Bottom Dark Pill CTA (`下一张` / `下一包`) */}
-          <div className="mt-5 flex items-center gap-3">
+          <div className="mt-3 flex items-center gap-3">
             <button
               type="button"
               onClick={() => advanceStack(-1)}
@@ -912,14 +1066,22 @@ export const PackOpener: React.FC = () => {
           PHASE: GRID — Ten-Pull Observatory Survey Grid (Zero WebGL leaks!)
          ==================================================================== */}
       {phase === 'grid' && outcomes.length > 0 && (
-        <div className="w-full mt-1 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-bold text-white">
-                {lang === 'zh' ? '巡天观测结果' : 'Survey Results'} ({outcomes.length})
+        <div
+          className="w-full flex flex-col overflow-hidden"
+          style={{ height: 'calc(100dvh - var(--hb-content-top, 40px) - var(--hb-safe-bottom, 0px) - 72px)' }}
+        >
+          {/* Pinned Top Control Bar (never scrolls; only the planet grid below scrolls) */}
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-1 pb-2.5 border-b border-white/10">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <span className="text-xs sm:text-sm font-bold text-white whitespace-nowrap">
+                {lastOpenedMeta?.kind === 'tray' && lastOpenedMeta.packCount > 1
+                  ? (lang === 'zh'
+                      ? `巡天结果 (${lastOpenedMeta.packCount} 包 · ${outcomes.length} 张)`
+                      : `Results (${lastOpenedMeta.packCount} packs · ${outcomes.length})`)
+                  : `${lang === 'zh' ? '巡天结果' : 'Results'} (${outcomes.length})`}
               </span>
               <span
-                className="font-mono-sci text-xs font-bold px-2.5 py-0.5 rounded-full bg-black/50 border"
+                className="font-mono-sci text-[11px] sm:text-xs font-bold px-2 py-0.5 rounded-full bg-black/50 border whitespace-nowrap"
                 style={{
                   color: RARITY_COLORS[highestGridRarity].hex,
                   borderColor: `${RARITY_COLORS[highestGridRarity].hex}66`,
@@ -928,14 +1090,56 @@ export const PackOpener: React.FC = () => {
                 MAX {highestGridRarity}
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              {!activeTrayItem && lastOpenedMeta?.kind !== 'tray' && (
+                <button
+                  type="button"
+                  disabled={!canPull(10)}
+                  onClick={() => triggerAutoTear({ kind: 'standard', count: 10 })}
+                  className="disabled:opacity-40 disabled:cursor-not-allowed text-xs font-bold px-3 sm:px-4 py-1.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 hover:brightness-110 shadow-[0_6px_18px_rgba(251,191,36,0.28)] cursor-pointer flex items-center gap-1 whitespace-nowrap"
+                >
+                  <Layers className="w-3.5 h-3.5 shrink-0" />
+                  {lang === 'zh' ? '再来十连巡天' : 'Survey ×10 Again'}
+                </button>
+              )}
+              {activeTrayItem && canBatchOpenTray && activeTrayBatchPlan && (
+                <button
+                  type="button"
+                  onClick={() => triggerAutoTear(buildTrayBatchAction())}
+                  className="text-xs font-bold px-3 sm:px-4 py-1.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 hover:brightness-110 shadow-[0_6px_18px_rgba(251,191,36,0.28)] cursor-pointer flex items-center gap-1 whitespace-nowrap"
+                >
+                  <Layers className="w-3.5 h-3.5 shrink-0" />
+                  {activeTrayBatchPlan.opensAll
+                    ? (lang === 'zh'
+                        ? `开完余下 ${activeTrayBatchPlan.packCount} 包 · ${activeTrayBatchPlan.cardCount} 张`
+                        : `Open Rest ${activeTrayBatchPlan.packCount} · ${activeTrayBatchPlan.cardCount}`)
+                    : (lang === 'zh'
+                        ? `继续连开 ${activeTrayBatchPlan.packCount} 包 · ${activeTrayBatchPlan.cardCount} 张`
+                        : `Open Next ${activeTrayBatchPlan.packCount} · ${activeTrayBatchPlan.cardCount}`)}
+                </button>
+              )}
+              {activeTrayItem && !canBatchOpenTray && (
+                <button
+                  type="button"
+                  onClick={() => triggerAutoTear(buildSingleAction())}
+                  className="text-xs font-bold px-3 sm:px-4 py-1.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 hover:brightness-110 shadow-[0_6px_18px_rgba(251,191,36,0.28)] cursor-pointer flex items-center gap-1 whitespace-nowrap"
+                >
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  {lang === 'zh' ? `开最后 1 包 · ${activeCardCount} 张` : `Open Last ×1 · ${activeCardCount}`}
+                </button>
+              )}
+              {!activeTrayItem && lastOpenedMeta?.kind === 'tray' && (
+                <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 whitespace-nowrap">
+                  {lang === 'zh' ? '该叠卡包已开完' : 'Stack Complete'}
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => {
                   setStackIndex(0);
                   setPhase('stack');
                 }}
-                className="text-xs px-3 py-1.5 rounded-full bg-slate-800/80 border border-white/12 text-slate-200 hover:text-white cursor-pointer"
+                className="text-xs px-2.5 sm:px-3 py-1.5 rounded-full bg-slate-800/80 border border-white/12 text-slate-200 hover:text-white cursor-pointer whitespace-nowrap"
               >
                 {lang === 'zh' ? '逐张翻阅' : 'Flip Stack'}
               </button>
@@ -945,14 +1149,18 @@ export const PackOpener: React.FC = () => {
                   setPhase('idle');
                   setOutcomes([]);
                 }}
-                className="text-xs font-bold px-4 py-1.5 rounded-full bg-amber-400 text-slate-950 hover:brightness-110 cursor-pointer"
+                className="text-xs font-semibold px-3 py-1.5 rounded-full bg-slate-900/90 border border-amber-300/40 text-amber-200 hover:text-white cursor-pointer whitespace-nowrap"
               >
                 {pickText(UI_STRINGS.backToStage, lang)}
               </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+          {emptyStock && <div className="shrink-0 flex flex-col items-center pt-2">{stockPanel}</div>}
+
+          {/* Independently Scrollable Planet Grid */}
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pt-2.5 pb-4 pr-0.5">
+            <div className={`grid ${gridColumnsClass(outcomes.length)} gap-2 sm:gap-3`}>
             {outcomes.map((item, idx) => {
               const rColor = RARITY_COLORS[item.body.rarity].hex;
               const isBest = item.body.rarity === highestGridRarity && RARITY_ORDER.indexOf(highestGridRarity) >= 2;
@@ -964,7 +1172,7 @@ export const PackOpener: React.FC = () => {
                     audioSynth.playHoverTick();
                     openCardDetail(item.body, 'pack');
                   }}
-                  style={{ animationDelay: `${idx * 45}ms` }}
+                  style={{ animationDelay: `${Math.min(idx, 12) * 35}ms` }}
                   className={`card-enter-pop group relative rounded-2xl p-[2px] text-left transition-transform hover:-translate-y-1.5 cursor-pointer rarity-frame-${item.body.rarity} ${
                     isBest ? 'ring-2 ring-amber-300/60' : ''
                   }`}
@@ -1049,24 +1257,8 @@ export const PackOpener: React.FC = () => {
                 </button>
               );
             })}
-          </div>
-
-          {emptyStock && <div className="flex flex-col items-center">{stockPanel}</div>}
-
-          {/* Quick Re-pull CTA */}
-          {!activeTrayItem && (
-            <div className="flex justify-center gap-3 pt-2">
-              <button
-                type="button"
-                disabled={!canPull(10)}
-                onClick={() => triggerAutoTear(10)}
-                className="disabled:opacity-40 disabled:cursor-not-allowed px-6 py-2.5 rounded-full text-sm font-bold bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 hover:brightness-110 shadow-[0_8px_24px_rgba(251,191,36,0.3)] cursor-pointer flex items-center gap-2"
-              >
-                <Layers className="w-4 h-4" />
-                {lang === 'zh' ? '再来十连巡天' : 'Survey ×10 Again'}
-              </button>
             </div>
-          )}
+          </div>
         </div>
       )}
     </div>

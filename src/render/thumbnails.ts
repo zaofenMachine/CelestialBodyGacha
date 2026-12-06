@@ -1,10 +1,22 @@
 import type { VisualParams } from '../types/celestial';
 import { revision } from '../assets/pack-covers/revision.json';
 import { renderFrame } from './renderClient';
-import { stillFrame } from './renderFrame';
+import { stillFrame, type RenderFrame } from './renderFrame';
 import { readThumbnail, writeThumbnail } from './thumbnailStorage';
 
 export const GRID_THUMB_SIZE = 190;
+type FrameSize = Pick<RenderFrame, 'width' | 'height'>;
+
+function dimensions(size: number | FrameSize): FrameSize {
+  return typeof size === 'number' ? { width: size, height: size } : size;
+}
+
+function thumbnailKey(identity: string, { width, height }: FrameSize, highQuality: boolean) {
+  // Existing square entries keep their keys. Wide card artwork has its own projection.
+  const resolution = width === height ? width : `${width}x${height}`;
+  return [revision, identity, resolution, highQuality ? 'detail' : 'thumb'].join(':');
+}
+
 const MEMORY_LIMIT = 220;
 const MAX_ACTIVE_BAKES = 10;
 const memory = new Map<string, { canvas: HTMLCanvasElement; expires: number }>();
@@ -86,7 +98,7 @@ async function decodeThumbnail(blob: Blob) {
   }
 }
 
-async function load(key: string, visual: VisualParams, size: number, highQuality: boolean, needed: () => boolean) {
+async function load(key: string, frame: RenderFrame, needed: () => boolean) {
   const blob = await readThumbnail(key);
   let canvas: HTMLCanvasElement | undefined;
   let expires = Infinity;
@@ -94,7 +106,6 @@ async function load(key: string, visual: VisualParams, size: number, highQuality
     try { canvas = await decodeThumbnail(blob); } catch { /* Regenerate an unreadable entry. */ }
   }
   if (!canvas) {
-    const frame = stillFrame(visual, size, highQuality ? 'export' : 'thumbnail');
     const result = await renderWhenNeeded(needed, frame);
     canvas = reusableCanvas(result.image);
     if (result.complete) {
@@ -115,9 +126,16 @@ async function load(key: string, visual: VisualParams, size: number, highQuality
   return canvas;
 }
 
-export function requestThumbnail(identity: string, visual: VisualParams, size: number, highQuality = false, signal?: AbortSignal) {
+export function hasCachedThumbnail(identity: string, size: number | FrameSize, highQuality = false): boolean {
+  const key = thumbnailKey(identity, dimensions(size), highQuality);
+  const hit = memory.get(key);
+  return Boolean(hit && hit.expires > performance.now());
+}
+
+export function requestThumbnail(identity: string, visual: VisualParams, size: number | FrameSize, highQuality = false, signal?: AbortSignal) {
   // body.uid contains the two seed words and the evolution slice. Fixed camera and render time are versioned.
-  const key = [revision, identity, size, highQuality ? 'detail' : 'thumb'].join(':');
+  const extent = dimensions(size);
+  const key = thumbnailKey(identity, extent, highQuality);
   const hit = memory.get(key);
   if (hit && hit.expires > performance.now()) {
     memory.delete(key);
@@ -128,7 +146,8 @@ export function requestThumbnail(identity: string, visual: VisualParams, size: n
   if (!job) {
     const consumers = new Set<AbortSignal>();
     const needed = () => !!pending.get(key)?.prefetch || [...consumers].some(s => !s.aborted);
-    const result = load(key, visual, size, highQuality, needed).finally(() => pending.delete(key));
+    const frame = { ...stillFrame(visual, extent.height, highQuality ? 'export' : 'thumbnail'), width: extent.width };
+    const result = load(key, frame, needed).finally(() => pending.delete(key));
     job = { consumers, prefetch: false, result };
     pending.set(key, job);
   }

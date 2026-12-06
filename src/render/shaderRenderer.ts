@@ -303,20 +303,25 @@ export class CelestialRenderer {
     const gl = this.gl;
     let image: ImageBitmap | HTMLImageElement | undefined;
     try {
-      if (typeof createImageBitmap === 'function') {
+      if (typeof Image !== 'undefined') {
+        // Main-thread Image loading complies with strict CSP (connect-src 'none', img-src 'self').
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = url;
+        await img.decode();
+        image = img;
+      } else if (typeof createImageBitmap === 'function') {
         const response = await fetch(url);
         if (!response.ok) throw new Error('Missing texture ' + key);
         image = await createImageBitmap(await response.blob(), { premultiplyAlpha: 'none' });
       } else {
-        const img = new Image();
-        img.src = url;
-        await img.decode();
-        image = img;
+        throw new Error('No texture image loader available');
       }
       const tex = gl.createTexture();
       if (!tex) throw new Error('Unable to create texture');
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
       gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);

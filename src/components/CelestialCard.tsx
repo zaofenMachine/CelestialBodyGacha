@@ -159,11 +159,14 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
 
         {/* Inner Specimen Card Body */}
         <div
-          className={`dossier-scroll relative rounded-[21px] bg-[#0a0f1e] overflow-x-hidden overflow-y-auto overscroll-contain ${
-            isModal ? 'max-h-[86vh]' : 'h-[calc(100dvh-248px)] sm:h-[calc(100dvh-210px)] max-h-[72vh] sm:max-h-[75vh]'
-          }`}
+          className="dossier-scroll relative rounded-[21px] bg-[#0a0f1e] overflow-x-hidden overflow-y-auto overscroll-contain"
+          style={
+            isModal
+              ? { maxHeight: 'calc(100dvh - var(--hb-content-top, 24px) - var(--hb-safe-bottom, 0px) - 36px)' }
+              : { height: 'clamp(260px, calc(100dvh - var(--hb-content-top, 40px) - var(--hb-safe-bottom, 0px) - 186px), 74dvh)' }
+          }
         >
-          <div className="relative w-full h-[230px] sm:h-[250px] overflow-hidden border-b border-white/10 bg-[#03050c]">
+          <div className="relative w-full h-[196px] min-[400px]:h-[218px] sm:h-[245px] overflow-hidden border-b border-white/10 bg-[#03050c]">
             <LiveCelestialCanvas
               visual={activeVisual}
               previewIdentity={body.uid}
@@ -268,20 +271,20 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
             </div>
 
             {/* Bottom-left serial ID & orbital hint */}
-            <div className="absolute bottom-2 left-2.5 right-2.5 z-10 flex items-end justify-between pointer-events-none">
-              <div className="flex items-center gap-1.5">
-                <span className="font-mono-sci text-[10px] text-slate-300/80 bg-black/55 px-2 py-0.5 rounded backdrop-blur-sm">
+            <div className="absolute bottom-2 left-2.5 right-2.5 z-10 flex items-end justify-between gap-2 pointer-events-none">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="font-mono-sci text-[10px] text-slate-300/80 bg-black/55 px-2 py-0.5 rounded backdrop-blur-sm truncate">
                   {body.serialDisplay}
                 </span>
                 {body.visual.surfaceTextureKey && (
-                  <span className="font-mono-sci text-[9px] text-sky-200/90 bg-sky-500/20 border border-sky-400/35 px-1.5 py-0.5 rounded backdrop-blur-sm">
+                  <span className="font-mono-sci text-[9px] text-sky-200/90 bg-sky-500/20 border border-sky-400/35 px-1.5 py-0.5 rounded backdrop-blur-sm shrink-0">
                     {lang === 'zh' ? '真实测绘贴图' : 'Real Map'}
                   </span>
                 )}
               </div>
-              <span className="text-[10px] text-slate-300/75 bg-black/50 px-2 py-0.5 rounded backdrop-blur-sm flex items-center gap-1">
-                <Compass className="w-3 h-3" />
-                {lang === 'zh' ? '自由拖拽看南北极 · 双击重置' : 'Drag over poles · Dbl-click reset'}
+              <span className="text-[10px] text-slate-300/75 bg-black/50 px-2 py-0.5 rounded backdrop-blur-sm flex items-center gap-1 whitespace-nowrap shrink-0">
+                <Compass className="w-3 h-3 shrink-0" />
+                {lang === 'zh' ? '拖拽 · 双指缩放 · 双击重置' : 'Drag · Pinch · Dbl-tap'}
               </span>
             </div>
           </div>

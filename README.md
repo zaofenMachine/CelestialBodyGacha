@@ -28,13 +28,21 @@
 
 ```bash
 npm install
-npm run dev      # 本地开发
-npm run test     # 运行 Vitest 单元测试
-npm run build    # TypeScript 类型检查 + Vite 静态生产构建 (dist/)
-npm run preview  # 本地预览生产产物
+npm run dev:web      # 本地 Web 开发
+npm run dev          # 小黑盒官方调试台
+npm run build:web    # 独立网页 → dist-web/
+npm run preview      # 预览 dist-web/
+npm run build        # 小黑盒发布包 → dist/（保留 SDK 运行门禁）
+npm test             # 引擎、存档、平台同步单元测试
+npm run test:render  # 构建 Web 并运行浏览器渲染回归
+npm run test:heybox  # 校验两种产物、宿主适配契约与旧引擎能力降级
 ```
 
-构建会校验 21 张封面。渲染代码、天体数据或贴图有变化时，构建脚本用本机 Chromium 或 Chrome 重新烘焙。可用 `CHROME_PATH` 指定浏览器，也可通过 `npx playwright-core install chromium` 安装测试浏览器。执行 `npm run bake:covers` 可强制重新生成，执行 `npm run build` 后可用 `npm run test:render` 验证封面、连续十连、跨刷新缓存和详情视口暂停恢复。
+构建校验 23 张卡包封面。相关输入变化时会用 Chromium 或 Chrome 重新烘焙。可用 `CHROME_PATH` 指定浏览器，或用 `npx playwright-core install chromium` 安装测试浏览器。`npm run bake:covers` 可强制重新生成。
+
+小黑盒启动时先比对本机和宿主备份，再处理分享入口。读不到宿主数据时可重试或继续本机游戏。没有修订号且内容冲突的旧档由玩家选择。每个存档保留最近 1,200 张卡和其余卡片的永久归档，手工导出包含完整卡列。宿主存储位于当前设备，以本机备份和手工导出共同保护进度。
+
+小黑盒 SDK 为 0.10.0。正式版 0.9.1 起，SDK 截图默认带水印，截图入口会打印兼容提示。低于正式版 0.9.1（包括 0.9.1-alpha）的旧截图沿用无水印行为。标本卡独立呈现在可见视口，深色背景底部留出 64 个逻辑像素，供小黑盒标志、搜索图标、名称及工坊说明显示。自定义矩形也应在矩形内至少预留 57 像素。dark 使用白色水印，是 SDK 默认值。light 用于浅底黑色水印。配色不自动随系统切换。系统按键截图走设备自己的流程。 [官方截图说明](https://docs.xiaoheihe.cn/hb_sdk/llms/recipes/community-share.md)
 
 ## 技术栈 / Tech Stack
 

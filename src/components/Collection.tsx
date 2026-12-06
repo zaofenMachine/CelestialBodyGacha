@@ -26,6 +26,7 @@ import { GRID_THUMB_SIZE } from '../render/thumbnails';
 import { CelestialThumb } from './CelestialThumb';
 import { audioSynth } from '../render/audioSynth';
 import { APP_VERSION, telemetry, type IdleEditionInterest } from '../telemetry';
+import { copyTextReliable } from '@game-platform';
 
 const CATEGORIES: CelestialCategory[] = [
   'small_body',
@@ -63,6 +64,8 @@ export const Collection: React.FC = () => {
   const [onlyLife, setOnlyLife] = useState(false);
   const [sortBy, setSortBy] = useState<'newest' | 'score' | 'rarity'>('newest');
   const [search, setSearch] = useState('');
+  const [visibleLimit, setVisibleLimit] = useState(120);
+  useEffect(() => setVisibleLimit(120), [search, rarityFilter, catFilter, onlyFav, archive, onlyLife, sortBy]);
   const [shareInput, setShareInput] = useState('');
   const [shareFeedback, setShareFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -87,10 +90,7 @@ export const Collection: React.FC = () => {
       if (catFilter !== 'ALL' && c.category !== catFilter) return false;
       if (onlyFav && !c.favorite) return false;
       if (archive === 'real' && !c.isReal || archive === 'fictional' && !c.isFictional) return false;
-      if (onlyLife) {
-        const body = reconstructBody(c);
-        if (!body.biosphere.hasLife) return false;
-      }
+      if (onlyLife && (c.lifeComplexity ? c.lifeComplexity === 'none' : !reconstructBody(c).biosphere.hasLife)) return false;
       if (q) {
         const body = reconstructBody(c);
         const solv = SOLVENT_LABELS[body.biosphere.solvent];
@@ -118,10 +118,13 @@ export const Collection: React.FC = () => {
     });
   }, [cards, rarityFilter, catFilter, onlyFav, archive, onlyLife, sortBy, search, reconstructBody]);
 
-  const handleImportCode = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!shareInput.trim()) return;
-    const res = importShareCode(shareInput.trim());
+  const handleImportCode = () => {
+    const cleaned = shareInput.replace(/[\u200B-\u200D\uFEFF\s]+/g, '').replace(/[–—−]/g, '-');
+    if (!cleaned) return;
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    const res = importShareCode(cleaned);
     if (res.ok) {
       audioSynth.playRarityReveal(res.body.rarity);
       setShareFeedback({
@@ -172,18 +175,11 @@ export const Collection: React.FC = () => {
   };
 
   const handleCopyUuid = async () => {
-    try {
-      await navigator.clipboard.writeText(visitorId);
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = visitorId;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
+    const ok = await copyTextReliable(visitorId);
+    if (ok) {
+      setCopiedUuid(true);
+      window.setTimeout(() => setCopiedUuid(false), 1600);
     }
-    setCopiedUuid(true);
-    window.setTimeout(() => setCopiedUuid(false), 1600);
   };
 
   const formatDurationShort = (ms: number) => {
@@ -438,9 +434,8 @@ export const Collection: React.FC = () => {
         </section>
       )}
 
-      {/* Share Code Import Bar (Zero-Server Crockford Base32 + CRC16) */}
-      <form
-        onSubmit={handleImportCode}
+      {/* Share Code Import Bar (avoid <form> submit since Heybox sandbox omits allow-forms) */}
+      <div
         className="glass-panel rounded-2xl p-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
       >
         <div className="flex items-center gap-2 text-xs text-amber-200 font-semibold shrink-0">
@@ -454,16 +449,23 @@ export const Collection: React.FC = () => {
             setShareInput(e.target.value);
             if (shareFeedback) setShareFeedback(null);
           }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              handleImportCode();
+            }
+          }}
           placeholder={pickText(UI_STRINGS.importCodePlaceholder, lang)}
           className="flex-1 bg-slate-950/80 border border-white/12 rounded-xl px-3 py-2 text-xs font-mono-sci text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400/60"
         />
         <button
-          type="submit"
+          type="button"
+          onClick={handleImportCode}
           className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-400 text-slate-950 hover:brightness-110 transition-all cursor-pointer shrink-0"
         >
           {pickText(UI_STRINGS.importBtn, lang)}
         </button>
-      </form>
+      </div>
       {shareFeedback && (
         <div
           className={`text-xs px-3.5 py-2 rounded-xl border ${
@@ -625,9 +627,15 @@ export const Collection: React.FC = () => {
         </div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-          {filtered.slice(0, 120).map(rec => (
+          {filtered.slice(0, visibleLimit).map(rec => (
             <CollectionTile key={rec.uid} rec={rec} lang={lang} />
           ))}
+          {filtered.length > visibleLimit && (
+            <button type="button" onClick={() => setVisibleLimit(n => n + 120)}
+              className="col-span-full rounded-xl border border-white/15 py-3 text-sm text-amber-200">
+              {lang === 'zh' ? '显示更多天体' : 'Show more bodies'} ({visibleLimit}/{filtered.length})
+            </button>
+          )}
         </div>
       )}
     </div>

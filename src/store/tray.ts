@@ -44,7 +44,7 @@ function appendQueue<T>(head: T, count: number, queue: T[] | undefined,
 export function mergeTray(grants: readonly TrayGrant[]): TrayPackItem[] {
   const stacks = new Map<PackId, TrayPackItem>();
   for (const grant of grants) {
-    if (!grant || !Object.hasOwn(PACK_CATALOG, grant.packId)) continue;
+    if (!grant || !Object.prototype.hasOwnProperty.call(PACK_CATALOG, grant.packId)) continue;
     const { packId, cardQueue, sourceQueue } = grant;
     const quantity = cardQueue?.length ?? grant.quantity ?? 1;
     const cardCount = cardQueue?.[0] ?? grant.cardCount;
@@ -62,10 +62,80 @@ export function mergeTray(grants: readonly TrayGrant[]): TrayPackItem[] {
   return sortTray([...stacks.values()]);
 }
 
-export function consumeTrayPack(tray: TrayPackItem[], item: TrayPackItem): TrayPackItem[] {
-  if (item.quantity === 1) return tray.filter(stack => stack !== item);
-  const cardQueue = item.cardQueue?.slice(1), sourceQueue = item.sourceQueue?.slice(1);
-  const remaining = { ...item, quantity: item.quantity - 1, label: undefined,
-    cardCount: cardQueue?.[0] ?? item.cardCount, cardQueue, source: sourceQueue?.[0] ?? item.source, sourceQueue };
+export const TRAY_BATCH_TARGET_CARDS = 10;
+export const TRAY_BATCH_SOFT_CAP_CARDS = 12;
+export const TRAY_BATCH_MAX_PACKS = 10;
+
+export interface TrayBatchPlan {
+  packCount: number;
+  cardCount: number;
+  opensAll: boolean;
+  packCardCounts: number[];
+  packSources: Array<TrayPackItem['source']>;
+}
+
+export function getTrayPackCardCount(item: TrayPackItem, index: number): number {
+  return item.cardQueue?.[index] ?? item.cardCount;
+}
+
+export function getTrayPackSource(item: TrayPackItem, index: number): TrayPackItem['source'] {
+  return item.sourceQueue?.[index] ?? item.source;
+}
+
+/**
+ * Plans how many whole packs to open in a single batch without ever splitting a pack
+ * or reducing per-pack card counts.
+ * - Accumulates whole packs in queue order until reaching `targetCards` (10),
+ *   allowing the next whole pack to cross 10 up to `softCapCards` (12) so 3/4-card
+ *   stacks land cleanly on full 12-card grids while 1/2-card stacks stop cleanly at 10.
+ */
+export function planTrayBatchOpen(
+  item: TrayPackItem,
+  targetCards = TRAY_BATCH_TARGET_CARDS,
+  softCapCards = TRAY_BATCH_SOFT_CAP_CARDS,
+  maxPacks = TRAY_BATCH_MAX_PACKS,
+): TrayBatchPlan {
+  const limit = Math.min(item.quantity, maxPacks);
+  const packCardCounts: number[] = [];
+  const packSources: Array<TrayPackItem['source']> = [];
+  let cardCount = 0;
+
+  for (let i = 0; i < limit; i++) {
+    const nextCards = getTrayPackCardCount(item, i);
+    if (i > 0 && (cardCount >= targetCards || cardCount + nextCards > softCapCards)) {
+      break;
+    }
+    packCardCounts.push(nextCards);
+    packSources.push(getTrayPackSource(item, i));
+    cardCount += nextCards;
+  }
+
+  return {
+    packCount: packCardCounts.length,
+    cardCount,
+    opensAll: packCardCounts.length >= item.quantity,
+    packCardCounts,
+    packSources,
+  };
+}
+
+export function consumeTrayPacks(tray: TrayPackItem[], item: TrayPackItem, packCount = 1): TrayPackItem[] {
+  if (!Number.isSafeInteger(packCount) || packCount <= 0) return tray;
+  if (packCount >= item.quantity) return tray.filter(stack => stack !== item);
+  const cardQueue = item.cardQueue?.slice(packCount);
+  const sourceQueue = item.sourceQueue?.slice(packCount);
+  const remaining = {
+    ...item,
+    quantity: item.quantity - packCount,
+    label: undefined,
+    cardCount: cardQueue?.[0] ?? item.cardCount,
+    cardQueue,
+    source: sourceQueue?.[0] ?? item.source,
+    sourceQueue,
+  };
   return tray.map(stack => stack === item ? remaining : stack);
+}
+
+export function consumeTrayPack(tray: TrayPackItem[], item: TrayPackItem): TrayPackItem[] {
+  return consumeTrayPacks(tray, item, 1);
 }

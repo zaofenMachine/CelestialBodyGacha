@@ -97,8 +97,8 @@ describe('deterministic identity', () => {
     expect(stream(0, 0, 0).every((x) => x >= 0 && x < 1)).toBe(true);
   });
   it.each([
-    [0xfedcba98, 0x76543210, 8, 'FEDCBA9876543210', '16e53a95'],
-    [0, 0, 0, '0000000000000000', '735a2034'],
+    [0xfedcba98, 0x76543210, 8, 'FEDCBA9876543210', '8d295db7'],
+    [0, 0, 0, '0000000000000000', '9df77ca6'],
   ] as const)('reproduces the same UTF-8 card bytes for %s/%s/%s', (hi, lo, i, hex, checksum) => {
     const a = generateBodyFromIdentity(procedural(hi, lo, i));
     generateNamingPackBody('另一次无关观测');
@@ -113,6 +113,10 @@ describe('deterministic identity', () => {
       b = generateBodyFromIdentity(procedural(9, 827, 12));
     expect(a.idHex).toBe(b.idHex);
     expect(a.name).toEqual(b.name);
+    expect(a.designation).toBe(b.designation);
+    expect(a.designation).toMatch(/^RSC? \d{4}-\d{3,4}-\d-\d+-\d+/);
+    expect(a.name.zh).toBe(a.name.en);
+    expect(a.name.en).toMatch(/[A-Za-z0-9]/);
     expect(a.uid).not.toBe(b.uid);
     expect(a.physics.surfaceTempK).not.toBe(b.physics.surfaceTempK);
     expect(a.timeSlice.narrative).not.toEqual(b.timeSlice.narrative);

@@ -483,3 +483,18 @@
     animation: none !important;
   }
 }
+
+/* Keep navigation usable on WebViews predating env() and individual CSS transforms. */
+@supports (padding: env(safe-area-inset-top)) {
+  :root {
+    --hb-utility-top: calc(env(safe-area-inset-top, 0px) + 12px);
+    --hb-safe-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
+.primary-dock { transform: translateX(-50%); }
+
+@supports not (background: linear-gradient(in oklab, red, blue)) {
+  .bg-gradient-to-r {
+    background-image: linear-gradient(to right, var(--tw-gradient-from, #fde68a), var(--tw-gradient-to, #fbbf24));
+  }
+}

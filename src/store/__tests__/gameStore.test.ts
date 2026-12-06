@@ -4,6 +4,7 @@ import { generateBodyFromIdentity } from '../../core/generator';
 import { FICTIONAL_CATALOG } from '../../data/fictionalCatalog';
 import { isValidUuid } from '../../telemetry';
 import { ENERGY_REFILL_MS, getCurrentMarketSlot, reconstructBodyCached, useGameStore } from '../gameStore';
+import { mergeTray, planTrayBatchOpen, trayPack } from '../tray';
 
 const state = useGameStore.getState;
 const start = 300_000 * 773;
@@ -347,5 +348,108 @@ describe('fictional binder, records and trophies', () => {
     const afterReset = reloadedStore.getState();
     expect(afterReset.totalPulls).toBe(0);
     expect(afterReset.visitorId).toBe(initialVisitorId);
+  });
+});
+
+describe('specialty tray batch open (soft cap 12 cards)', () => {
+  it('plans whole-pack batches cleanly across 1-card, 2-card, and mixed 3-5 card queues without cutting cards', () => {
+    const [fictional15] = mergeTray(Array.from({ length: 15 }, () => trayPack('fictional_multiverse', 1, 'chest')));
+    expect(planTrayBatchOpen(fictional15)).toMatchObject({ packCount: 10, cardCount: 10, opensAll: false });
+
+    const [fictional4] = mergeTray(Array.from({ length: 4 }, () => trayPack('fictional_multiverse', 1, 'chest')));
+    expect(planTrayBatchOpen(fictional4)).toMatchObject({ packCount: 4, cardCount: 4, opensAll: true });
+
+    const [life8] = mergeTray(Array.from({ length: 8 }, () => trayPack('goldilocks_habitable', 2, 'chest')));
+    expect(planTrayBatchOpen(life8)).toMatchObject({ packCount: 5, cardCount: 10, opensAll: false });
+
+    const [rare5] = mergeTray(Array.from({ length: 5 }, () => trayPack('deep_rare', 3, 'chest')));
+    expect(planTrayBatchOpen(rare5)).toMatchObject({ packCount: 4, cardCount: 12, opensAll: false });
+
+    const [fourCard5] = mergeTray(Array.from({ length: 5 }, () => trayPack('market_orion', 4, 'market')));
+    expect(planTrayBatchOpen(fourCard5)).toMatchObject({ packCount: 3, cardCount: 12, opensAll: false });
+
+    const [fiveCard4] = mergeTray(Array.from({ length: 4 }, () => trayPack('market_orion', 5, 'market')));
+    expect(planTrayBatchOpen(fiveCard4)).toMatchObject({ packCount: 2, cardCount: 10, opensAll: false });
+
+    const [mixed12] = mergeTray([
+      trayPack('market_orion', 4, 'chest'),
+      trayPack('market_orion', 3, 'market'),
+      trayPack('market_orion', 5, 'market'),
+      trayPack('market_orion', 4, 'chest'),
+    ]);
+    expect(planTrayBatchOpen(mixed12)).toMatchObject({
+      packCount: 3,
+      cardCount: 12,
+      opensAll: false,
+      packCardCounts: [4, 3, 5],
+      packSources: ['chest', 'market', 'market'],
+    });
+
+    const [mixed9] = mergeTray([
+      trayPack('market_orion', 4, 'chest'),
+      trayPack('market_orion', 5, 'market'),
+      trayPack('market_orion', 4, 'market'),
+    ]);
+    expect(planTrayBatchOpen(mixed9)).toMatchObject({
+      packCount: 2,
+      cardCount: 9,
+      opensAll: false,
+      packCardCounts: [4, 5],
+    });
+  });
+
+  it('opens whole tray batches atomically, preserves queue order and sources, and rejects out-of-plan counts', () => {
+    const customSave = {
+      ...save(),
+      tray: mergeTray([
+        trayPack('fictional_multiverse', 1, 'starter'),
+        trayPack('fictional_multiverse', 1, 'market'),
+        trayPack('fictional_multiverse', 1, 'chest'),
+        trayPack('goldilocks_habitable', 2, 'chest'),
+        trayPack('goldilocks_habitable', 2, 'chest'),
+        trayPack('goldilocks_habitable', 2, 'chest'),
+        trayPack('goldilocks_habitable', 2, 'chest'),
+        trayPack('goldilocks_habitable', 2, 'chest'),
+        trayPack('goldilocks_habitable', 2, 'chest'),
+        trayPack('market_orion', 4, 'chest'),
+        trayPack('market_orion', 3, 'market'),
+        trayPack('market_orion', 5, 'market'),
+        trayPack('market_orion', 4, 'chest'),
+      ]),
+    };
+    expect(state().importSaveJson(JSON.stringify(customSave))).toBe(true);
+
+    // Reject oversized, zero, or mismatched batch counts
+    expect(state().performTrayBatchPull('market_orion', 'tray:market_orion', 4)).toEqual([]);
+    expect(state().performTrayBatchPull('market_orion', 'tray:market_orion', 0)).toEqual([]);
+    expect(state().performTrayBatchPull('deep_rare', 'tray:market_orion', 2)).toEqual([]);
+
+    // Mixed 4+3+5+4 stack opens 3 whole packs = 12 cards, leaving the final 4-card pack active
+    state().selectPack('market_orion', 'tray:market_orion');
+    const orionBatch = state().performTrayBatchPull('market_orion', 'tray:market_orion');
+    expect(orionBatch).toHaveLength(12);
+    expect(state().packEnergy).toBe(20);
+    expect(state().activeTrayInstanceId).toBe('tray:market_orion');
+    expect(state().tray.find(t => t.packId === 'market_orion')).toMatchObject({
+      quantity: 1,
+      cardCount: 4,
+      source: 'chest',
+    });
+
+    // 6 packs of 2-card life pack open 5 packs = 10 SR+ life-bearing cards, leaving 1 pack active
+    state().selectPack('goldilocks_habitable', 'tray:goldilocks_habitable');
+    const lifeBatch = state().performTrayBatchPull('goldilocks_habitable', 'tray:goldilocks_habitable');
+    expect(lifeBatch).toHaveLength(10);
+    expect(lifeBatch.every(o => o.body.biosphere.hasLife && ['SR', 'SSR', 'UR'].includes(o.body.rarity))).toBe(true);
+    expect(state().tray.find(t => t.packId === 'goldilocks_habitable')).toMatchObject({ quantity: 1, cardCount: 2 });
+
+    // 3 packs of 1-card fictional pack open all 3 packs = 3 SSR+ fictional worlds and return to deep_basic
+    state().selectPack('fictional_multiverse', 'tray:fictional_multiverse');
+    const ficBatch = state().performTrayBatchPull('fictional_multiverse', 'tray:fictional_multiverse');
+    expect(ficBatch).toHaveLength(3);
+    expect(ficBatch.every(o => o.body.isFictional && ['SSR', 'UR'].includes(o.body.rarity))).toBe(true);
+    expect(state().tray.some(t => t.packId === 'fictional_multiverse')).toBe(false);
+    expect(state()).toMatchObject({ activeTrayInstanceId: null, selectedPackId: 'deep_basic' });
+    expect(state().totalPulls).toBe(25);
   });
 });

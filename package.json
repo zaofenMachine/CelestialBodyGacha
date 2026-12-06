@@ -1,31 +1,74 @@
 {
   "name": "celestialbodygacha",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "",
   "main": "index.js",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
+    "hb-sdk": "hb-sdk",
+    "dev": "hb-sdk dev",
+    "dev:web": "vite --mode web",
+    "build": "tsc --noEmit && hb-sdk build",
+    "build:web": "tsc --noEmit && vite build --mode web",
+    "deploy": "hb-sdk remote deploy",
+    "preview": "vite preview --mode web",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "prebuild": "node scripts/bake-covers.mjs",
     "bake:covers": "node scripts/bake-covers.mjs --force",
-    "test:render": "node scripts/test-rendering.mjs"
+    "test:render": "node scripts/test-rendering.mjs",
+    "prebuild:web": "node scripts/bake-covers.mjs",
+    "pretest:render": "npm run build:web",
+    "pretest:heybox": "npm run build && npm run build:web",
+    "test:heybox": "node scripts/test-heybox.mjs"
+  },
+  "heybox": {
+    "name": "10^24 分之一",
+    "desc": "纯前端硬核天体抽卡游戏：WebGL2 程序化星球渲染、19 颗太阳系真实测绘贴图、地外生命与文明演化、人类空降生存测算、交互式赫罗图与零服务器 25 位观测分享码。",
+    "category": "game",
+    "icon": "assets/heybox-icon.png",
+    "coverImages": [
+      "assets/heybox-cover.png"
+    ],
+    "platforms": [
+      "android",
+      "ios",
+      "ohos"
+    ],
+    "permissions": {
+      "storage": {
+        "enabled": true
+      },
+      "share": {
+        "enabled": true
+      },
+      "clipboard": {
+        "enabled": true
+      }
+    },
+    "miniProgramId": "01a246c3-3cae-78a3-9fc8-0217bab577f5"
   },
   "dependencies": {
+    "@heybox/hb-sdk": "^0.10.0",
+    "abortcontroller-polyfill": "^1.7.8",
+    "big-integer": "^1.6.52",
+    "core-js": "^3.51.0",
+    "long": "^5.3.2",
     "lucide-react": "^0.469.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "zustand": "^5.0.0"
   },
   "devDependencies": {
+    "@csstools/postcss-cascade-layers": "^6.0.2",
     "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^24.19.4",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^6.3.0",
+    "acorn": "^8.19.0",
     "playwright-core": "^1.65.2",
+    "postcss-logical": "^9.0.2",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",

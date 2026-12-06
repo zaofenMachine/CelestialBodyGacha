@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { preview } from 'vite';
 import { launchChromium } from './chromium.mjs';
 
-const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } });
+const server = await preview({ configFile: false, build: { outDir: 'dist-web' }, preview: { host: '127.0.0.1', port: 0 } });
 let browser;
 try {
   browser = await launchChromium();
@@ -74,6 +75,10 @@ try {
     const draw = CanvasRenderingContext2D.prototype.drawImage;
     CanvasRenderingContext2D.prototype.drawImage = function(...args) {
       if (this.canvas.matches('canvas.touch-none')) counts[this.canvas.closest('main') ? 'stack' : 'modal']++;
+      if (this.canvas.width === 720 && this.canvas.height === 960) {
+        const source = args.length === 9 ? args.slice(3, 5) : [args[0].width, args[0].height];
+        counts.specimenArt = { source, drawn: args.length === 3 ? source : args.slice(-2) };
+      }
       return draw.apply(this, args);
     };
     const fillText = CanvasRenderingContext2D.prototype.fillText;
@@ -91,6 +96,12 @@ try {
 
   const button = name => page.getByRole('button', { name, exact: true });
   const marketOffer = name => page.locator('main article').filter({ hasText: name });
+  const checkCover = async (locator, pack, size) => {
+    const src = await locator.evaluate(async img => { await img.decode(); return img.currentSrc; });
+    const expected = await readFile(new URL(`../src/assets/pack-covers/${pack}-${size}.png`, import.meta.url));
+    const response = await page.request.get(src);
+    assert.ok((await response.body()).equals(expected), `wrong cover for ${pack}`);
+  };
   const claimOffer = name => marketOffer(name).getByRole('button', { name: '免费领取 1 包', exact: true });
   const dialog = page.getByRole('dialog', { name: '3D 档案' });
   const save = () => page.evaluate(() => JSON.parse(localStorage.getItem('one_in_10e24_save_v1')));
@@ -176,16 +187,16 @@ try {
     return covers.length === 6 && covers.every(img => img.naturalWidth === 120);
   });
   assert.equal(await marketOffer('黄金宜居与奇异生命包').getByText('每包 2 张').count(), 1);
-  for (const [slot, pack] of [[771, 'solar_nostalgia'], [774, 'fictional_multiverse']]) {
+  for (const [slot, pack, name] of [[771, 'solar_nostalgia', '真实星表典藏包'], [774, 'fictional_multiverse', '幻想星界典藏包']]) {
     await page.evaluate(n => { window.surveyNow = n * 300_000; }, slot);
-    await page.waitForFunction(id => document.querySelector(`main img[src*="${id}-120"]`)?.naturalWidth === 120, pack);
+    await checkCover(marketOffer(name).locator('img'), pack, 120);
   }
   await page.evaluate(() => { window.surveyNow = 773 * 300_000; });
   await button('观测台').click();
   const ficTrayBtn = page.getByRole('button', { name: /幻想星界典藏包/ });
   await ficTrayBtn.hover({ force: true });
   await ficTrayBtn.click();
-  await page.waitForFunction(() => document.querySelector('main img[src*="fictional_multiverse-220"]')?.naturalWidth === 220);
+  await checkCover(page.getByRole('img', { name: '幻想星界典藏包', exact: true }), 'fictional_multiverse', 220);
   await button('切换回常驻卡包').click();
   assert.equal(page.workers().length, 0);
   assert.equal(await page.evaluate(() => window.renderProbe.mainGL), 0);
@@ -291,6 +302,9 @@ try {
   const png = Buffer.concat(chunks);
   assert.equal(png.subarray(1, 4).toString(), 'PNG');
   assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [720, 960]);
+  const artwork = await page.evaluate(() => window.renderProbe.specimenArt);
+  assert.deepEqual(artwork.drawn, [616, 380]);
+  assert.equal(artwork.source[0] * artwork.drawn[1], artwork.source[1] * artwork.drawn[0], 'specimen stretches the planet');
   assert.equal(await page.evaluate(() => window.renderProbe.specimenWork), '✦ 《阿凡达》');
   await share.getByRole('button', { name: '关闭' }).click();
   await dialog.getByRole('button', { name: '关闭' }).click();
@@ -334,7 +348,7 @@ try {
   await claimOffer('黄金宜居与奇异生命包').click();
   await dismissLevelUp();
   await button('立即前往观测台开启 →').click();
-  await button('开启卡槽包 ×1（余 1 包）').click();
+  await button('开启卡槽包 ×1（2 张）').click();
   await stage.getByText('1 / 2', { exact: true }).waitFor();
   await dismissLevelUp();
   await verifyDossier(stage, 'stack');
@@ -389,10 +403,11 @@ try {
   await stacked.getByText('每包 1 张', { exact: true }).waitFor();
   await button('Switch language').click();
   await stage.getByText('Specialty Tray (2 types · 3 packs)', { exact: true }).waitFor();
-  await button('Open Tray Pack ×1 (2 left)').waitFor();
+  await button('Open ×1').waitFor();
   await button('Switch language').click();
   for (const left of [2, 1]) {
-    await button(`开启卡槽包 ×1（余 ${left} 包）`).click();
+    await stage.getByText(`当前卡槽余 ${left} 包 · 本包 1 张`, { exact: true }).waitFor();
+    await button(left > 1 ? '单开 1 包' : '开启卡槽包 ×1（1 张）').click();
     await stage.getByText('✦ 虚构星界', { exact: true }).waitFor();
     await dismissLevelUp();
     await verifyDossier(stage, 'stack');
