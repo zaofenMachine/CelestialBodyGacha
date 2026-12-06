@@ -1,3 +1,4 @@
+import { platformConfig } from '@game-platform/config';
 import { renderCelestial2D } from './canvasFallback';
 import type { CelestialRenderer } from './shaderRenderer';
 import type { FrameReply, FrameRequest, RenderFrame } from './renderFrame';
@@ -15,12 +16,17 @@ const requests = new Map<number, { resolve: (image: RenderedImage) => void; reje
 
 function isWorkerBlockedByCsp(): boolean {
   if (typeof document === 'undefined') return false;
-  // Heybox mini-program sandboxes (both dev preview iframe and production App WebView) enforce worker-src 'none' via HTTP header/meta CSP.
   if (document.documentElement.dataset.heybox === 'true') return true;
-  if (typeof window !== 'undefined' && window.parent !== window) return true;
-  const cspMeta = document.querySelector('meta[data-heybox-platform-csp], meta[http-equiv="Content-Security-Policy"]');
-  const content = cspMeta?.getAttribute('content') ?? '';
-  return /\bworker-src\s+[^;]*'none'/i.test(content);
+  if (document.querySelector('meta[data-heybox-platform-csp]')) return true;
+  const policies = document.querySelectorAll<HTMLMetaElement>('meta[http-equiv="Content-Security-Policy" i]');
+  return Array.from(policies).some(meta => {
+    const directives = meta.content.toLowerCase().split(';').map(value => value.trim().split(/\s+/));
+    for (const name of ['worker-src', 'child-src', 'script-src', 'default-src']) {
+      const directive = directives.find(parts => parts[0] === name);
+      if (directive) return directive.slice(1).every(source => source === "'none'");
+    }
+    return false;
+  });
 }
 
 function stopWorker(reason: Error) {
@@ -33,9 +39,9 @@ function stopWorker(reason: Error) {
 
 const assetBase = () => new URL(import.meta.env.BASE_URL, document.baseURI).href;
 
-async function renderInWorker(frame: RenderFrame, signal?: AbortSignal): Promise<RenderedImage> {
+async function renderInWorker(createWorker: () => Worker, frame: RenderFrame, signal?: AbortSignal): Promise<RenderedImage> {
   if (!worker) {
-    worker = new Worker(new URL('./celestial.worker.ts', import.meta.url), { type: 'module' });
+    worker = createWorker();
     worker.onerror = event => { event.preventDefault(); stopWorker(new Error(event.message)); };
     worker.onmessageerror = () => stopWorker(new Error('Invalid render worker response'));
     worker.onmessage = ({ data }: MessageEvent<FrameReply>) => {
@@ -95,12 +101,14 @@ function getLocalRenderer() {
 
 export async function renderFrame(frame: RenderFrame, signal?: AbortSignal, liveSurface?: HTMLCanvasElement): Promise<RenderedImage> {
   if (signal?.aborted) throw new DOMException('Viewport paused', 'AbortError');
-  if (!workerUnavailable && isWorkerBlockedByCsp()) {
-    workerUnavailable = true;
+  const createWorker = platformConfig.createRenderWorker;
+  if (!worker && !workerUnavailable) {
+    workerUnavailable = !platformConfig.capabilities.allowRenderWorker || !createWorker ||
+      typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined' ||
+      typeof OffscreenCanvas.prototype.transferToImageBitmap !== 'function' || isWorkerBlockedByCsp();
   }
-  if (!workerUnavailable && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' &&
-      typeof OffscreenCanvas.prototype.transferToImageBitmap === 'function') {
-    try { return await renderInWorker(frame, signal); }
+  if (!workerUnavailable && createWorker) {
+    try { return await renderInWorker(createWorker, frame, signal); }
     catch (error) {
       if (signal?.aborted) throw error;
       if (!workerUnavailable) stopWorker(new Error(String(error)));

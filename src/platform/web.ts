@@ -1,4 +1,5 @@
 import type { PlatformSession, StartupPrompts } from './session';
+export { platformConfig } from './web/config';
 export { copyWebText as copyTextReliable } from './clipboard';
 
 export async function initializePlatform(_prompts: StartupPrompts): Promise<PlatformSession> {

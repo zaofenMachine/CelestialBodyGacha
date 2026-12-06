@@ -45,6 +45,15 @@ beforeEach(async () => {
 });
 afterEach(() => { connection?.dispose(); connection = undefined; vi.useRealTimers(); vi.unstubAllGlobals(); });
 
+it('uses the browser language for a fresh save and restores the player’s manual choice', async () => {
+  vi.stubGlobal('navigator', { language: 'en-US' });
+  await openStore();
+  expect(state().language).toBe('en');
+  state().setLanguage('zh');
+  await openStore();
+  expect(state().language).toBe('zh');
+});
+
 it('recovers a valid backup after a parseable primary fails migration, preserving the good copy', async () => {
   state().performPull('deep_basic', 10);
   state().toggleMute();

@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      prepare_pages:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run test
+      - run: npx playwright-core install chromium --with-deps
+      - run: npm run build
+      - run: npm run build:web
+      - name: Test the built artifacts
+        # Skip the local pretest rebuilds so every check exercises the files we upload.
+        env:
+          npm_config_ignore_scripts: 'true'
+        run: |
+          npm run test:heybox
+          npm run test:render
+          npm run test:web-subpath
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-web
+          path: dist-web/
+          if-no-files-found: error
+      - if: inputs.prepare_pages
+        run: touch dist-web/.nojekyll
+      - if: inputs.prepare_pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist-web/

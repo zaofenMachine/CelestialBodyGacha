@@ -6,7 +6,10 @@
     "module": "ESNext",
     "skipLibCheck": true,
     "moduleResolution": "bundler",
-    "paths": { "@game-platform": ["./src/platform/heybox.ts"] },
+    "paths": {
+      "@game-platform": ["./src/platform/heybox.ts"],
+      "@game-platform/config": ["./src/platform/heybox/config.ts"]
+    },
     "allowImportingTsExtensions": true,
     "isolatedModules": true,
     "moduleDetection": "force",

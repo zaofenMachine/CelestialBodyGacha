@@ -8,6 +8,7 @@
 - **确定性 $10^{24}$ 身份空间 & 零服务器分享码**
   - 64-bit SplitMix64 确定性引擎 + 25 位分组 Crockford Base32（含 CRC16 校验），任意设备上同一分享码字节级复现完全一致的天体、物理数据、地外生命与视觉外观。
   - **70 颗真实著名天体**（含地球、太阳、TON 618、人马座 A*、M87*、希克苏鲁伯撞击体、盾牌座 UY、蟹状星云脉冲星、开普勒-452b、TRAPPIST-1e、冥王星彩蛋等）与 **36 种天体亚型**。
+  - **200 个虚构星界**收录动漫、游戏与科幻作品中的天体。每个世界的 16 个观测历元均可通过分享码重建。
   - 卡面显示观测总分、宇宙排名与稀有度。
 - **SpaceEngine 级程序化 WebGL2 渲染 + 19 颗太阳系真实测绘贴图**
   - 固定卡包封面随构建提供。十连、图鉴和实时详情共享一个离屏 WebGL2 渲染器，支持 Worker 位图传输、内存及 IndexedDB 缩略图缓存和 Canvas 2D 降级。详情弹窗打开时暂停底层卡牌绘制。
@@ -27,7 +28,7 @@
 ## 开发与构建 / Development
 
 ```bash
-npm install
+npm ci
 npm run dev:web      # 本地 Web 开发
 npm run dev          # 小黑盒官方调试台
 npm run build:web    # 独立网页 → dist-web/
@@ -36,6 +37,7 @@ npm run build        # 小黑盒发布包 → dist/（保留 SDK 运行门禁）
 npm test             # 引擎、存档、平台同步单元测试
 npm run test:render  # 构建 Web 并运行浏览器渲染回归
 npm run test:heybox  # 校验两种产物、宿主适配契约与旧引擎能力降级
+npm run test:web-subpath  # 检查 Web 根路径、Pages 子路径与 iframe
 ```
 
 构建校验 23 张卡包封面。相关输入变化时会用 Chromium 或 Chrome 重新烘焙。可用 `CHROME_PATH` 指定浏览器，或用 `npx playwright-core install chromium` 安装测试浏览器。`npm run bake:covers` 可强制重新生成。
@@ -43,6 +45,23 @@ npm run test:heybox  # 校验两种产物、宿主适配契约与旧引擎能力
 小黑盒启动时先比对本机和宿主备份，再处理分享入口。读不到宿主数据时可重试或继续本机游戏。没有修订号且内容冲突的旧档由玩家选择。每个存档保留最近 1,200 张卡和其余卡片的永久归档，手工导出包含完整卡列。宿主存储位于当前设备，以本机备份和手工导出共同保护进度。
 
 小黑盒 SDK 为 0.10.0。正式版 0.9.1 起，SDK 截图默认带水印，截图入口会打印兼容提示。低于正式版 0.9.1（包括 0.9.1-alpha）的旧截图沿用无水印行为。标本卡独立呈现在可见视口，深色背景底部留出 64 个逻辑像素，供小黑盒标志、搜索图标、名称及工坊说明显示。自定义矩形也应在矩形内至少预留 57 像素。dark 使用白色水印，是 SDK 默认值。light 用于浅底黑色水印。配色不自动随系统切换。系统按键截图走设备自己的流程。 [官方截图说明](https://docs.xiaoheihe.cn/hb_sdk/llms/recipes/community-share.md)
+
+## 平台适配
+
+`@game-platform` 提供当前宿主的操作与 `platformConfig`。存档和渲染模块从独立入口 `@game-platform/config` 读取配置，避免加载宿主 SDK。Heybox 首次启动使用中文，Web 首次按浏览器语言选择中文或英文。有存档时沿用玩家的选择。
+
+接入新平台时，在 `src/platform/<id>/config.ts` 实现 `PlatformConfig`，在 `src/platform/<id>.ts` 导出该配置并提供与 Web 适配器相同的操作，然后在 `vite.config.ts` 的 `targets` 登记 Vite 模式和输出目录。可复用 Web 行为并覆盖平台专用操作。支持 Worker 渲染的平台需启用 `allowRenderWorker` 并提供 `createRenderWorker`。第三方虚构包开关已预留，itch.io 的打包与上架计划暂缓。 [多平台清单](docs/multi-platform-cicd-todo.md)
+
+## CI、GitHub Pages 与小黑盒提审
+
+- **CI** 在 PR 和手动运行时独立执行，推送到 `main` 时由 Pages 工作流调用。Node 22 执行类型检查、单元测试、双端构建与 Playwright 验收，通过后可在该次 Actions 运行中下载 `dist` 与 `dist-web`。 [CI 工作流](.github/workflows/ci.yml)
+- **GitHub Pages** 在仓库的 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**。推送到 `main` 或从 `main` 手动运行 Pages 后，完整 CI 通过才会部署该次验收的 `dist-web/`。站点地址显示在运行记录的 `github-pages` 环境中。 [Pages 工作流](.github/workflows/pages.yml)
+- **小黑盒** 使用本机 hb-sdk 的交互式登录态。下面第一条命令执行类型检查、单测、双端构建和宿主浏览器验收。第二条在同样的检查通过后上传并提审，固定使用 `--no-auto-publish`，审核通过后由开发者手动上线。`npm run deploy` 也使用这个入口。 [官方提审说明](https://docs.xiaoheihe.cn/hb_sdk/llms/guide/build-and-publish.md)
+
+```bash
+npm run release:heybox -- --dry-run
+npm run release:heybox -- --release-note "本次版本的更新说明"
+```
 
 ## 技术栈 / Tech Stack
 

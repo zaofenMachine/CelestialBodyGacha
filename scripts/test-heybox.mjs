@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parse } from 'acorn';
 import { createServer, preview } from 'vite';
@@ -14,10 +14,13 @@ async function checkBundle(outDir) {
   for (const file of await readdir(outDir + '/assets')) {
     if (!file.endsWith('.js')) continue;
     const source = await readFile(outDir + '/assets/' + file, 'utf8');
-    const nodes = [parse(source, { ecmaVersion: 'latest', sourceType: 'module' })];
+    // Acorn's ES2020 grammar includes the module loader syntax these WebViews support.
+    const nodes = [parse(source, { ecmaVersion: 2020, sourceType: 'module' })];
     while (nodes.length) {
       const node = nodes.pop();
       assert.ok(node.type !== 'Literal' || node.bigint === undefined, file + ' uses native bigint literal syntax');
+      assert.ok(node.type !== 'ChainExpression' && node.operator !== '??', file + ' uses optional chaining or nullish coalescing');
+      assert.ok(node.type !== 'CatchClause' || node.param, file + ' uses an optional catch binding');
       for (const prop of Object.values(node)) {
         if (Array.isArray(prop)) {
           for (const child of prop) if (child?.type) nodes.push(child);
@@ -32,12 +35,19 @@ async function checkHostUI(server, browser) {
   game.useGameStore.getState().performPull('deep_basic', 10);
   const saved = game.getGameSnapshot().serialized;
   const page = await browser.newPage({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, locale: 'zh-CN' });
-  const errors = [], downloads = [];
+  const errors = [], downloads = [], workers = [];
   page.on('pageerror', e => errors.push(e.message));
+  page.on('worker', worker => workers.push(worker.url()));
   page.on('download', d => downloads.push(d.suggestedFilename()));
   page.setDefaultTimeout(60000);
   await page.addInitScript(({ saved, code }) => {
-    window.heyboxFixture = { saved, code, writes: 0, sources: new Set(), frames: 0 };
+    window.heyboxFixture = { saved, code, writes: 0, sources: new Set(), frames: 0, workerAttempts: 0 };
+    window.Worker = class extends Worker {
+      constructor(...args) {
+        window.heyboxFixture.workerAttempts++;
+        super(...args);
+      }
+    };
     const draw = CanvasRenderingContext2D.prototype.drawImage;
     CanvasRenderingContext2D.prototype.drawImage = function (source, ...args) {
       if (this.canvas.matches('canvas.touch-none') && source instanceof HTMLCanvasElement) {
@@ -92,7 +102,17 @@ async function checkHostUI(server, browser) {
   }
   await page.evaluate(() => { window.heyboxFixture.rejectCapture = true; });
   await capture.click(); await share.getByRole('alert').waitFor();
+  await share.getByRole('button', { name: '关闭', exact: true }).click();
+  await detail.getByRole('button', { name: '关闭', exact: true }).click();
+  await page.getByRole('button', { name: '天体图鉴', exact: true }).click();
+  const input = page.getByPlaceholder(/25 位分享码/);
+  assert.equal(await input.evaluate(el => el.form), null);
+  await input.fill('2G000-00000-000KR-00000-016F6');
+  await input.press('Enter');
+  await detail.getByRole('heading', { name: '塔罗斯主星', exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.heyboxFixture.workerAttempts), 0);
   assert.deepEqual(downloads, []);
+  assert.deepEqual(workers, [], 'the Heybox adapter must never start a worker');
   assert.deepEqual(errors, []);
   await page.close();
 }
@@ -103,12 +123,23 @@ try {
   for (const dir of ['dist', 'dist-web']) await checkBundle(dir);
   const manifest = JSON.parse(await readFile('dist/manifest.json', 'utf8'));
   assert.ok(manifest.sdkVersion);
+  const pkg = JSON.parse(await readFile('package.json', 'utf8'));
+  assert.equal(manifest.version, pkg.version);
+  for (const config of [pkg.heybox, manifest]) assert.ok(!Object.hasOwn(config.permissions, 'network'));
+  const files = [];
+  for (const path of await readdir('dist', { recursive: true })) {
+    if ((await stat(resolve('dist', path))).isFile()) files.push(path);
+  }
+  const longest = Math.max(...files.map(path => path.length));
+  assert.ok(longest <= 40, files.filter(path => path.length > 40).join(', '));
+  assert.ok(!files.some(path => /celestial\.worker-.*\.js$/.test(path)), 'Heybox shipped the Web render worker');
   const prodHost = await preview({ configFile:false, build:{outDir:'dist'}, preview:{host:'127.0.0.1',port:0} });
   servers.push(prodHost);
   browser = await launchChromium();
   const outside = await browser.newPage();
   await outside.goto(origin(prodHost));
   await outside.getByText('请在小黑盒 APP 内打开', {exact:true}).waitFor();
+  assert.equal(outside.workers().length, 0);
   await outside.close();
 
   const web = await preview({ configFile:false, build:{outDir:'dist-web'}, preview:{host:'127.0.0.1',port:0} });
@@ -147,12 +178,13 @@ try {
   const fixture = await createServer({
     configFile:false, plugins:[react(),tailwindcss()], server:{host:'127.0.0.1',port:0,hmr:false},
     resolve:{alias:[
-      {find:'@game-platform',replacement:resolve('src/platform/heybox.ts')},
+      {find:'@game-platform',replacement:resolve('src/platform/heybox')},
       {find:/^@heybox\/hb-sdk$/,replacement:resolve('scripts/fixtures/heybox-sdk.mjs')},
     ]},
   });
   servers.push(fixture); await fixture.listen();
   await checkHostUI(fixture, browser);
+  console.log(`Verified ${files.length} Heybox files, longest path ${longest}/40, no network permission, zero Worker attempts and form-free share import.`);
   console.log('Verified Heybox production gate, standalone Web, legacy capabilities, ordered share restore, small-screen capture and live canvas reuse.');
 } finally {
   await browser?.close();

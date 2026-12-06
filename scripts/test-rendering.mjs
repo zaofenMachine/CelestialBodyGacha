@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { preview } from 'vite';
+import { preview, runnerImport } from 'vite';
 import { launchChromium } from './chromium.mjs';
+import { checkHRDiagram } from './test-hr-diagram.mjs';
 
 const server = await preview({ configFile: false, build: { outDir: 'dist-web' }, preview: { host: '127.0.0.1', port: 0 } });
+const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
 let browser;
 try {
   browser = await launchChromium();
@@ -16,7 +18,10 @@ try {
       if (message.type() === 'error' || /too many active WebGL contexts|WebGL.*(?:context (?:was )?lost|INVALID_)/i.test(message.text()))
         errors.push(message.text());
     });
-    await target.route(/^https:\/\/fonts\.googleapis\.com\//, route => route.fulfill({ contentType: 'text/css', body: '' }));
+    target.context().on('request', request => {
+      const url = new URL(request.url());
+      if (['http:', 'https:'].includes(url.protocol) && url.origin !== origin) errors.push('External request: ' + url);
+    });
   };
   await observeErrors(page);
 
@@ -160,7 +165,7 @@ try {
     await dismissLevelUp();
   };
   const waitCache = async () => {
-    await page.waitForFunction(async () => {
+    await page.evaluate(async () => {
       const cards = JSON.parse(localStorage.getItem('one_in_10e24_save_v1')).cards;
       const db = await new Promise((resolve, reject) => {
         const req = indexedDB.open('celestial-thumbnail-cache');
@@ -168,11 +173,19 @@ try {
         req.onerror = () => reject(req.error);
       });
       try {
-        const keys = await new Promise(resolve => {
-          const req = db.transaction('thumbnails').objectStore('thumbnails').getAllKeys();
-          req.onsuccess = () => resolve(req.result);
-        });
-        return cards.every(c => keys.some(k => k.endsWith(':' + c.uid + ':190:thumb')));
+        // Wait for committed IndexedDB writes before the reload discards pending idle work.
+        const deadline = performance.now() + 90_000;
+        while (true) {
+          const keys = await new Promise((resolve, reject) => {
+            const req = db.transaction('thumbnails').objectStore('thumbnails').getAllKeys();
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+          const missing = cards.filter(c => !keys.some(k => k.endsWith(':' + c.uid + ':190:thumb')));
+          if (!missing.length) return;
+          if (performance.now() >= deadline) throw new Error('Thumbnails missing from IndexedDB: ' + missing.map(c => c.uid).join(', '));
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
       } finally { db.close(); }
     });
   };
@@ -322,7 +335,12 @@ try {
   await button('真实天体').click();
   assert.equal(await button('虚构星界').getAttribute('aria-pressed'), 'false');
   assert.equal(await stage.getByRole('button', { name: '潘多拉', exact: true }).count(), 0);
-  await stage.getByText(/真实天体 \d+ \/ 70 · 虚构星界 1 \/ 120/).waitFor();
+  const [{ module: real }, { module: fictional }] = await Promise.all([
+    runnerImport('./src/data/realCatalog.ts', { configFile: false }),
+    runnerImport('./src/data/fictionalCatalog.ts', { configFile: false }),
+  ]);
+  const discoveredReal = new Set((await save()).cards.filter(card => card.isReal).map(card => card.realCatalogId));
+  await stage.getByText(`真实天体 ${discoveredReal.size} / ${real.REAL_CATALOG.length} · 虚构星界 1 / ${fictional.FICTIONAL_CATALOG.length}`, { exact: true }).waitFor();
   // Verify Player Identity & Local Data drawer (UUID, local-only telemetry toggle, idle edition feedback).
   await button('档案与数据').click();
   const dataPanel = stage.getByRole('region', { name: '玩家档案与本地数据' });
@@ -473,6 +491,17 @@ try {
     }
   };
   await verifyMegastructures(page);
+  for (const [name, code] of [
+    ['塔罗斯主星', '2G000-00000-000KR-00000-016F6'],
+    ['圣所环世界', '2G000-00000-000PM-00000-00F4R'],
+  ]) {
+    await stage.getByPlaceholder(/25 位分享码/).fill(code);
+    await button('导入观测').click();
+    await dismissLevelUp();
+    await dialog.getByRole('heading', { name, exact: true }).waitFor();
+    await verifyDossier(dialog, 'modal');
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+  }
   const diagnostics = await page.workers()[0].evaluate(() => ({ frames: self.shapeFrames, errors: self.glErrors }));
   assert.ok(diagnostics.frames[1] > 0 && diagnostics.frames[2] > 0, 'both GPU materials must draw successfully');
   assert.deepEqual(diagnostics.errors, []);
@@ -493,7 +522,9 @@ try {
   await fallback.goto('http://127.0.0.1:' + server.httpServer.address().port);
   await verifyMegastructures(fallback);
   await fallback.close();
+  await checkHRDiagram(browser, origin, observeErrors);
   assert.deepEqual(errors, []);
+  console.log('Verified Talos and Sanctuary Ringworld through production share import and WebGL2 with no external asset requests.');
   console.log('Verified DS-1 and Installation 04 through share import, WebGL2 and forced Canvas 2D, with zero GL or console errors.');
   console.log('Verified unified stack, grid, binder, import, H-R and record dossiers, pole orbit/reset, gestures and mobile controls.');
   console.log('Verified both archive covers, stacked tray openings, fictional dossier, bilingual search, specimen PNG, one-click chest claim and GM removal.');

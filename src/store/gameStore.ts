@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { platformConfig } from '@game-platform/config';
 import type {
   CelestialBody,
   CompactCardRecord,
@@ -122,7 +123,7 @@ function createInitialPersisted(): PersistedSave {
     acquisitionSource: identity.acquisitionSource,
     telemetryEnabled: identity.telemetryEnabled,
     idleEditionInterest: 'none',
-    language: 'zh',
+    language: platformConfig.getDefaultLanguage(),
     muted: false,
     packEnergy: MAX_PACK_ENERGY,
     lastEnergyRefillAt: Date.now(),

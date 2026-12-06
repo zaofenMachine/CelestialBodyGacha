@@ -10,7 +10,8 @@
     "dev:web": "vite --mode web",
     "build": "tsc --noEmit && hb-sdk build",
     "build:web": "tsc --noEmit && vite build --mode web",
-    "deploy": "hb-sdk remote deploy",
+    "deploy": "node scripts/release-heybox.mjs",
+    "release:heybox": "node scripts/release-heybox.mjs",
     "preview": "vite preview --mode web",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
@@ -20,7 +21,9 @@
     "prebuild:web": "node scripts/bake-covers.mjs",
     "pretest:render": "npm run build:web",
     "pretest:heybox": "npm run build && npm run build:web",
-    "test:heybox": "node scripts/test-heybox.mjs"
+    "test:heybox": "node scripts/test-heybox.mjs",
+    "pretest:web-subpath": "npm run build:web",
+    "test:web-subpath": "node scripts/test-web-subpath.mjs"
   },
   "heybox": {
     "name": "10^24 分之一",

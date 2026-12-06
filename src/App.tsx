@@ -48,6 +48,10 @@ export const App: React.FC = () => {
   const heyboxReady = useHeyboxReady();
 
   useEffect(() => {
+    document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+  }, [lang]);
+
+  useEffect(() => {
     audioSynth.setMuted(muted);
   }, [muted]);
 

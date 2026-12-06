@@ -5,6 +5,7 @@ import { deferHostComparison, getSaveMutation, useSaveHealth } from '../store/ga
 import { connectHostStorage } from './hostStorage';
 import { captureVisibleCard } from './captureCard';
 import type { PlatformSession, StartupPrompts } from './session';
+export { platformConfig } from './heybox/config';
 
 const HEYBOX_SAVE_KEY = 'game_save_v1';
 const noop = () => {};
