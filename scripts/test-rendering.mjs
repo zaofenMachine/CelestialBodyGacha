@@ -332,7 +332,7 @@ try {
   await search.fill('Dune');
   assert.equal(await stage.getByRole('button', { name: '潘多拉', exact: true }).count(), 0);
   await search.fill('');
-  await button('真实天体').click();
+  await button('天文名录').click();
   assert.equal(await button('虚构星界').getAttribute('aria-pressed'), 'false');
   assert.equal(await stage.getByRole('button', { name: '潘多拉', exact: true }).count(), 0);
   const [{ module: real }, { module: fictional }] = await Promise.all([
@@ -340,7 +340,7 @@ try {
     runnerImport('./src/data/fictionalCatalog.ts', { configFile: false }),
   ]);
   const discoveredReal = new Set((await save()).cards.filter(card => card.isReal).map(card => card.realCatalogId));
-  await stage.getByText(`真实天体 ${discoveredReal.size} / ${real.REAL_CATALOG.length} · 虚构星界 1 / ${fictional.FICTIONAL_CATALOG.length}`, { exact: true }).waitFor();
+  await stage.getByText(`天文名录 ${discoveredReal.size} / ${real.REAL_CATALOG.length} · 虚构星界 1 / ${fictional.FICTIONAL_CATALOG.length}`, { exact: true }).waitFor();
   // Verify Player Identity & Local Data drawer (UUID, local-only telemetry toggle, idle edition feedback).
   await button('档案与数据').click();
   const dataPanel = stage.getByRole('region', { name: '玩家档案与本地数据' });

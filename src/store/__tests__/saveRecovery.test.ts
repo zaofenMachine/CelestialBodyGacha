@@ -54,6 +54,30 @@ it('uses the browser language for a fresh save and restores the player’s manua
   expect(state().language).toBe('zh');
 });
 
+it('repairs real catalog metadata and ocean records when importing an older save', () => {
+  const code = (id: number) => encodeShareCode({ isReal: true, realCatalogId: id, seedHi: 0, seedLo: id, timeSliceIndex: 0 });
+  for (const id of [42, 9, 1]) state().importShareCode(code(id));
+  const legacy = JSON.parse(state().exportSaveJson());
+  delete legacy.catalogEnvironmentVersion;
+  const ceres = legacy.cards.find((c: { realCatalogId: number }) => c.realCatalogId === 42);
+  const kepler = legacy.cards.find((c: { realCatalogId: number }) => c.realCatalogId === 9);
+  const earth = legacy.cards.find((c: { realCatalogId: number }) => c.realCatalogId === 1);
+  ceres.favorite = true;
+  earth.source = 'pack';
+  kepler.lifeComplexity = 'macroscopic';
+  legacy.stats.exoticOceanUids = [ceres.uid];
+  legacy.records.deepestOcean = { ...ceres, bodyUid: ceres.uid, bodyName: { zh: '谷神星', en: 'Ceres' },
+    key: 'deepestOcean', value: 90, achievedAt: ceres.obtainedAt };
+  expect(state().importSaveJson(JSON.stringify(legacy))).toBe(true);
+  const corrected = JSON.parse(state().exportSaveJson());
+  expect(corrected.cards.find((c: { uid: string }) => c.uid === ceres.uid)).toMatchObject({ favorite: true, obtainedAt: ceres.obtainedAt });
+  expect(corrected.cards.find((c: { uid: string }) => c.uid === kepler.uid).lifeComplexity).toBe('none');
+  expect(corrected.stats.exoticOceanUids).toEqual([]);
+  expect(corrected.records.deepestOcean).toMatchObject({ value: 10.98, bodyUid: earth.uid });
+  expect(state().importSaveJson(JSON.stringify(corrected))).toBe(true);
+  expect(state().records.deepestOcean).toEqual(corrected.records.deepestOcean);
+});
+
 it('recovers a valid backup after a parseable primary fails migration, preserving the good copy', async () => {
   state().performPull('deep_basic', 10);
   state().toggleMute();

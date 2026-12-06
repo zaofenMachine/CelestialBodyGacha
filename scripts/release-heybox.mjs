@@ -13,9 +13,14 @@ function run(command, args) {
 
 function release() {
   const { values } = parseArgs({
-    options: { 'dry-run': { type: 'boolean' }, 'release-note': { type: 'string' } },
+    options: {
+      'dry-run': { type: 'boolean' },
+      'auto-publish': { type: 'boolean' },
+      'release-note': { type: 'string' },
+    },
   });
   const dryRun = values['dry-run'];
+  const autoPublish = Boolean(values['auto-publish']);
   const note = values['release-note']?.trim();
   if (!dryRun && !note) throw new Error('Supply --release-note "<text>" to submit, or --dry-run to validate locally.');
 
@@ -36,7 +41,8 @@ function release() {
   const cli = fileURLToPath(new URL(bin['hb-sdk'], sdk));
   // A note beginning with a flag must also be unambiguous to the SDK's argument parser.
   const noteArgument = note.startsWith('--') ? ' ' + note : note;
-  run(process.execPath, [cli, 'remote', 'deploy', '--release-note', noteArgument, '--no-auto-publish']);
+  const publishFlag = autoPublish ? '--auto-publish' : '--no-auto-publish';
+  run(process.execPath, [cli, 'remote', 'deploy', '--release-note', noteArgument, publishFlag]);
 }
 
 try {

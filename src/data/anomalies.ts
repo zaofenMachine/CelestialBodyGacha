@@ -554,7 +554,7 @@ export const TROPHY_DEFINITIONS: readonly TrophyDefinition[] = [
     10,
     '实星朝圣者',
     'Catalog pilgrim',
-    '收集不同的真实天体编号。',
+    '收集不同的天文名录编号。',
     'Collect distinct real catalog IDs.',
   ),
   trophy(

@@ -1195,8 +1195,8 @@ export const PackOpener: React.FC = () => {
                       <div className="absolute top-1.5 right-1.5 flex flex-col items-end gap-1">
                         {item.body.isFictional && <span className="fictional-badge" title={lang === 'zh' ? '虚构星界' : 'Fictional'}>✦</span>}
                         {item.body.isReal && (
-                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-400/90 text-slate-950" title={lang === 'zh' ? '真实天体' : 'Real'}>
-                            ★
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-400/90 text-slate-950" title={pickText(item.body.catalogCandidate ? UI_STRINGS.candidateBadge : UI_STRINGS.realBadge, lang)}>
+                            {item.body.catalogCandidate ? '☆' : '★'}
                           </span>
                         )}
                         {item.isNew && (

@@ -221,6 +221,13 @@ function calculateBaseSurvival(
       'Radiation arrives before contact. The heat shield cannot finish its first alarm.',
     );
 
+  if (isReal && atmo?.pressureReference === 'unmeasured') {
+    return { tier: 'undetermined', durationSeconds: null, durationText: tx('未定', 'Unknown'),
+      causeTag: tx('环境约束不足', 'Insufficient observations'),
+      verdict: tx('现有观测不足以确定着陆环境和可呼吸气体，生存时长未定。',
+        'The available observations do not establish landing conditions or breathable gases well enough to estimate a survival time.') };
+  }
+
   // 2. Iconic real Solar System archive worlds
   if (real === 36 && atm > 50 && p.surfaceTempK > 500)
     return assessment(

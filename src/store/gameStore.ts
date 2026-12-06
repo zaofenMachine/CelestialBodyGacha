@@ -70,8 +70,11 @@ export interface LevelUpSnapshot {
   chestsAwarded: number;
 }
 
+const CATALOG_ENVIRONMENT_VERSION = 1;
+
 interface PersistedSave {
   version: 1;
+  catalogEnvironmentVersion: number;
   visitorId: string;
   firstSeenAt: number;
   acquisitionSource: string;
@@ -118,6 +121,7 @@ function createInitialPersisted(): PersistedSave {
   const identity = loadOrCreateVisitorIdentity();
   return {
     version: 1,
+    catalogEnvironmentVersion: CATALOG_ENVIRONMENT_VERSION,
     visitorId: identity.visitorId,
     firstSeenAt: identity.firstSeenAt,
     acquisitionSource: identity.acquisitionSource,
@@ -264,7 +268,43 @@ function restoreSave(parsed: Partial<PersistedSave> & { gmMode?: unknown }): Per
     }
   }
   restored.records = upgradedRecords;
+  if ((safeParsed.catalogEnvironmentVersion ?? 0) < CATALOG_ENVIRONMENT_VERSION) {
+    migrateCatalogEnvironment(restored);
+  }
   return restored;
+}
+
+function migrateCatalogEnvironment(save: PersistedSave): void {
+  const exotic = new Set(save.stats.exoticOceanUids);
+  save.cards = save.cards.map(card => {
+    if (!card.isReal) return card;
+    const body = generateBodyFromIdentity(card);
+    if (hasExoticOcean(body)) exotic.add(card.uid);
+    else exotic.delete(card.uid);
+    return { ...card, ...bodyToCompact(body, card.source, card.customName), obtainedAt: card.obtainedAt };
+  });
+  save.stats.exoticOceanUids = [...exotic];
+
+  // Old records can outlive the recent-card window. Re-rank only if the winning
+  // real ocean changed, using the unpacked collection and the usual eligibility.
+  const old = save.records.deepestOcean;
+  if (old?.isReal) {
+    const corrected = generateBodyFromIdentity(old).oceanDetail.maxDepthKm;
+    if (corrected !== old.value) {
+      let best = corrected > 0 ? { ...old, value: corrected } : undefined;
+      for (const card of save.cards) {
+        if (card.source === 'shared' || card.uid === old.bodyUid) continue;
+        const body = generateBodyFromIdentity(card);
+        const depth = body.oceanDetail.maxDepthKm;
+        if (depth > 0 && (!best || depth > best.value || (depth === best.value && card.obtainedAt < best.achievedAt))) {
+          best = recordEntry('deepestOcean', depth, body, card.obtainedAt);
+        }
+      }
+      if (best) save.records.deepestOcean = best;
+      else delete save.records.deepestOcean;
+    }
+  }
+  save.catalogEnvironmentVersion = CATALOG_ENVIRONMENT_VERSION;
 }
 
 export interface GameSaveSnapshot {
@@ -675,6 +715,7 @@ const initial = loadPersisted();
 function extractPersisted(s: GameStoreState): PersistedSave {
   return {
     version: 1,
+    catalogEnvironmentVersion: s.catalogEnvironmentVersion,
     visitorId: s.visitorId,
     firstSeenAt: s.firstSeenAt,
     acquisitionSource: s.acquisitionSource,

@@ -11,6 +11,7 @@ interface LiveCelestialCanvasProps {
   initialZoom?: number;
   paused?: boolean;
   previewIdentity?: string;
+  onSurfaceMapRendered?: (visual: VisualParams | null) => void;
 }
 
 const MIN_ZOOM = 0.7;
@@ -27,6 +28,7 @@ export const LiveCelestialCanvas: React.FC<LiveCelestialCanvasProps> = ({
   initialZoom = 1,
   paused = false,
   previewIdentity,
+  onSurfaceMapRendered,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const visualRef = useRef(visual);
@@ -85,6 +87,7 @@ export const LiveCelestialCanvas: React.FC<LiveCelestialCanvasProps> = ({
     else window.addEventListener('resize', resize);
     // A live view owns its blit surface. Thumbnail snapshots must remain independently owned.
     const liveSurface = document.createElement('canvas');
+    let reportedMap: VisualParams | null | undefined;
     const initialVisual = visualRef.current;
     if (previewIdentity) {
       void requestThumbnail(previewIdentity, initialVisual, GRID_THUMB_SIZE, false, controller.signal).then(image => {
@@ -105,11 +108,16 @@ export const LiveCelestialCanvas: React.FC<LiveCelestialCanvasProps> = ({
       }
       const v = visualRef.current;
       try {
-        const { image } = await renderFrame({ visual: v, width, height, time: (now - startTs.current) / 1000,
+        const { image, complete } = await renderFrame({ visual: v, width, height, time: (now - startTs.current) / 1000,
           yaw: o.yaw, pitch: o.pitch, zoom: o.zoom, quality: 'live' }, controller.signal, liveSurface);
         if (active && v === visualRef.current) {
           ctx.drawImage(image, 0, 0, width, height);
           hasLiveFrame = true;
+          const mapped = complete && v.surfaceTextureKey ? v : null;
+          if (mapped !== reportedMap) {
+            reportedMap = mapped;
+            onSurfaceMapRendered?.(mapped);
+          }
           if (!fpsReported) {
             fpsFrames += 1;
             const elapsed = performance.now() - fpsWindowStart;
@@ -134,7 +142,7 @@ export const LiveCelestialCanvas: React.FC<LiveCelestialCanvasProps> = ({
       observer?.disconnect();
       window.removeEventListener('resize', resize);
     };
-  }, [paused, previewIdentity]);
+  }, [paused, previewIdentity, onSurfaceMapRendered]);
 
   const resetOrbit = () => {
     orbitRef.current.yaw = 0.28;

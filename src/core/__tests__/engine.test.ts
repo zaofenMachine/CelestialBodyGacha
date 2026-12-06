@@ -1003,12 +1003,46 @@ describe('planetary chemistry, companions, ring diversity & Solar System maps', 
     expect(sun.companions.habitableZonePlanets).toBe(1);
 
     const saturn = generateBodyFromIdentity({ isReal: true, realCatalogId: 14, seedHi: 0, seedLo: 14, timeSliceIndex: 0 });
-    expect(saturn.companions.moonCount).toBe(146);
+    expect(saturn.companions.moonCount).toBe(293);
     expect(saturn.visual.ringStyle).toBe('saturn_classic');
 
     const uranus = generateBodyFromIdentity({ isReal: true, realCatalogId: 47, seedHi: 0, seedLo: 47, timeSliceIndex: 0 });
     expect(uranus.visual.ringStyle).toBe('delicate_uranus');
     expect(uranus.visual.ringOuter - uranus.visual.ringInner).toBeLessThan(0.5);
+  });
+
+  it('uses catalog evidence for real surfaces and companions at every seed', () => {
+    for (const salt of [0, 0xabcde000]) for (const epoch of [0, 15]) {
+      const archived = (id: number) => generateBodyFromIdentity({
+        isReal: true, realCatalogId: id, seedHi: salt, seedLo: id, timeSliceIndex: epoch,
+      });
+      for (const id of [37, 42, 52, 53]) {
+        const b = archived(id);
+        expect(b.oceanDetail.hasOcean).toBe(false);
+        expect(b.visual.oceanLevel).toBe(0);
+        expect(b.atmosphereDetail.pressureAtm).toBe(b.physics.atmosphereAtm);
+        expect(b.survival.verdict.zh).not.toContain('氮-甲烷');
+      }
+      expect(archived(42)).toMatchObject({ companions: { moonCount: 0 }, visual: {
+        surfaceMaterial: 'regolith', auxTextureKey: 'textures/solar/ceres_relief.webp' } });
+      expect(archived(38)).toMatchObject({ visual: { shaderType: 'terrestrial', surfaceTextureKey: 'textures/solar/pluto.webp' },
+        oceanDetail: { isSubsurface: true, evidence: 'unconfirmed', maxDepthKm: 0 } });
+      for (const id of [9, 10, 30, 31, 62]) {
+        const b = archived(id);
+        expect(b.biosphere.hasLife).toBe(false);
+        expect(b.companions.moonCount).toBeUndefined();
+        expect(b.oceanDetail.evidence).toBe('unconfirmed');
+        expect(b.survival.durationSeconds).toBeNull();
+      }
+    }
+    expect(real(21).companions.note?.en).toContain('HDE 226868');
+    expect(real(25).catalogCandidate).toBe(true);
+    expect(real(25).companions.moonCount).toBeUndefined();
+    for (const [id, moons] of [[13, 115], [14, 293], [47, 29], [48, 16]]) {
+      const b = real(id);
+      expect(b.companions.moonCount).toBe(moons);
+      expect(b.atmosphereDetail).toMatchObject({ pressureAtm: b.physics.atmosphereAtm, pressureReference: 'cloud_layer' });
+    }
   });
 
   it('generates diverse slender ring styles across procedural ringed worlds', () => {

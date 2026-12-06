@@ -44,6 +44,7 @@ uniform float uRingTilt;
 uniform float uRingInner;
 uniform float uRingOuter;
 uniform float uRingDensity;
+uniform float uRingOpticalDepth;
 uniform int uRingStyle;
 
 uniform float uCloudCover;
@@ -86,6 +87,7 @@ uniform sampler2D uSurfaceTex;
 uniform sampler2D uNightTex;
 uniform sampler2D uAuxTex;
 uniform float uHasSurfaceTex;
+uniform int uSurfaceMaterial; // 0: standard, 1: mapped regolith, 2: optically thick haze
 uniform float uHasNightTex;
 uniform float uHasAuxTex;
 
@@ -383,7 +385,7 @@ float ringShadowOnSurface(vec3 hit, vec3 lightDir, float sphereR) {
   float rOut = sphereR * max(rIn / sphereR + 0.08, uRingOuter);
   float ang = atan(rHit.z, rHit.x);
   float dens = diverseRingDensity(dist, rIn, rOut, ang, uSeed);
-  float optical = dens * (0.35 + uRingDensity * 1.05);
+  float optical = dens * (uRingOpticalDepth >= 0.0 ? uRingOpticalDepth : 0.35 + uRingDensity * 1.05);
   return exp(-optical / max(0.16, abs(denom)));
 }
 
@@ -411,6 +413,7 @@ vec4 samplePlanetaryRing(vec3 ro, vec3 rd, vec3 lightDir, float sphereR, out flo
   float viewElev = max(0.08, abs(dot(n, -rd)));
   float lightElev = abs(dot(n, lightDir));
   float opticalDepth = (uRingStyle == 1 ? 0.35 : 0.45) + uRingDensity * (uRingStyle == 0 ? 0.75 : 1.05);
+  if (uRingOpticalDepth >= 0.0) opticalDepth = uRingOpticalDepth;
   float alpha = clamp(1.0 - exp(-dens * opticalDepth / viewElev), 0.0, 0.94);
 
   vec3 baseRing = uRingStyle == 4
@@ -847,7 +850,17 @@ vec3 renderTerrestrial(vec3 ro, vec3 rd, vec3 bg, vec3 lightDir) {
       float cloudAlpha = 0.0;
       float cloudShadow = 1.0;
 
-      if (uHasAuxTex > 0.5) {
+      if (uSurfaceMaterial == 1) {
+        // Dawn HAMO terrain: eastward and northward slopes in body coordinates.
+        // Convert the relief normal back to the lighting frame after the spin.
+        if (uHasAuxTex > 0.5) {
+          vec2 slope = (texture(uAuxTex, eqUv).rg * 255.0 - 128.0) / 127.0;
+          vec3 eastDir = normalize(vec3(sn.z, 0.0, -sn.x) + vec3(1e-8, 0.0, 0.0));
+          vec3 northDir = cross(sn, eastDir);
+          reliefSlope = rotatePlanetSpin(2.8 * (eastDir * slope.x + northDir * slope.y), -spin);
+        }
+        texCol *= 3.2; // Exposure for the dark carbon-rich surface; retain the bright salts.
+      } else if (uHasAuxTex > 0.5) {
         // Earth packed aux texture: R = real clouds, G = real ocean specular mask
         vec2 cloudUv = vec2(fract(eqUv.x - uTime * 0.006), eqUv.y);
         vec3 aux = texture(uAuxTex, eqUv).rgb;
@@ -867,6 +880,8 @@ vec3 renderTerrestrial(vec3 ro, vec3 rd, vec3 bg, vec3 lightDir) {
       float specPow = mix(10.0, 96.0, 1.0 - roughness);
       float spec = pow(max(0.0, dot(surfN, halfVec)), specPow) * (1.0 - roughness) * dayMask * rShadow * cloudShadow;
 
+      if (uSurfaceMaterial == 1) spec *= 0.025;
+
       vec3 emissive = vec3(0.0);
       if (uHasNightTex > 0.5) {
         vec3 nLights = pow(texture(uNightTex, eqUv).rgb, vec3(1.6));
@@ -881,6 +896,14 @@ vec3 renderTerrestrial(vec3 ro, vec3 rd, vec3 bg, vec3 lightDir) {
         float cDay = smoothstep(-0.12, 0.08, sphereNdl);
         vec3 cCol = vec3(0.96, 0.97, 1.0) * sunLightCol * (0.02 + 1.12 * cDay * max(0.15, sphereNdl) * rShadow);
         groundLit = mix(groundLit, cCol, cloudAlpha);
+      }
+
+      if (uSurfaceMaterial == 2) {
+        // Visible light is scattered above Titan's mapped surface. A longer limb path hides more detail.
+        float mu = max(dot(n, -rd), 0.15);
+        float transmission = exp(-1.75 / mu);
+        float hazeLight = 0.035 + 0.82 * max(0.0, sphereNdl) + 0.10 * (1.0 - mu) * dayMask;
+        groundLit = mix(vec3(0.82, 0.41, 0.115) * hazeLight, groundLit, transmission);
       }
 
       groundLit += sampleAurora(sn, sphereNdl);

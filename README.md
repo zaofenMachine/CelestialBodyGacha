@@ -7,13 +7,14 @@
 
 - **确定性 $10^{24}$ 身份空间 & 零服务器分享码**
   - 64-bit SplitMix64 确定性引擎 + 25 位分组 Crockford Base32（含 CRC16 校验），任意设备上同一分享码字节级复现完全一致的天体、物理数据、地外生命与视觉外观。
-  - **70 颗真实著名天体**（含地球、太阳、TON 618、人马座 A*、M87*、希克苏鲁伯撞击体、盾牌座 UY、蟹状星云脉冲星、开普勒-452b、TRAPPIST-1e、冥王星彩蛋等）与 **36 种天体亚型**。
+  - **70 个天文名录条目**（含候选伴体 J1407b，以及地球、太阳、TON 618、人马座 A*、M87*、希克苏鲁伯撞击体、盾牌座 UY、蟹状星云脉冲星、开普勒-452b、TRAPPIST-1e、冥王星彩蛋等）与 **36 种天体亚型**。
   - **200 个虚构星界**收录动漫、游戏与科幻作品中的天体。每个世界的 16 个观测历元均可通过分享码重建。
   - 卡面显示观测总分、宇宙排名与稀有度。
 - **SpaceEngine 级程序化 WebGL2 渲染 + 19 颗太阳系真实测绘贴图**
   - 固定卡包封面随构建提供。十连、图鉴和实时详情共享一个离屏 WebGL2 渲染器，支持 Worker 位图传输、内存及 IndexedDB 缩略图缓存和 Canvas 2D 降级。详情弹窗打开时暂停底层卡牌绘制。
   - 物理 Rayleigh + Mie 大气散射与日落晨昏线、气旋云层与地表云影、解析多尺度撞击坑、欧罗巴冰裂隙、6 种多样化纤细行星环（天王星纤细环 / 暗淡尘埃环 / 双牧羊窄带环 / 经典土星环 / 洛希碎屑环 / 超级多环系）及双向阴影、3 漩涡坐标扭曲气态巨星、Voronoi 米粒对流恒星、多普勒增亮引力透镜黑洞。
   - **19 颗太阳系流体静力平衡天体真实贴图**（地球 Blue Marble + 真实云层/海面高光/夜面城市灯火、月球、水星、金星云层、火星、木星、土星、天王星、海王星、木卫一含火山夜光、木卫二、木卫三、木卫四、土卫六、土卫二、海卫一、冥王星、冥卫一、谷神星）。
+  - 谷神星的陨坑起伏使用 Dawn FC2 HAMO 全球数字地形模型（DLR，Preusker 等），按东西、南北坡度降采样至 1024 × 512，与原反照率图对齐。[DLR 地形数据](https://dawngis.dlr.de/data/Ceres/dtm_ceres.php) · [NASA PDS 数据记录](https://pds.nasa.gov/ds-view/pds/viewProfile.jsp?dsid=DAWN-A-FC2-5-CERESHAMODTMSPG-V1.0)
   - **自由 3D 球面极地拖拽相机**：垂直拖拽直飞南北极上空，水平 360° 巡游昼夜半球，双击即时复位。
 - **多元地外生命与文明复杂度体系**
   - **10 种溶剂/极端生境**：液态水、冰下水-氨海、液态甲烷/乙烷海、超临界 CO₂ 海、液氮海、高空硫酸云、气态巨星云带、无液态干燥岩表、真空辐射生态、熔融硅酸盐岩浆层。
@@ -56,7 +57,7 @@ npm run test:web-subpath  # 检查 Web 根路径、Pages 子路径与 iframe
 
 - **CI** 在 PR 和手动运行时独立执行，推送到 `main` 时由 Pages 工作流调用。Node 22 执行类型检查、单元测试、双端构建与 Playwright 验收，通过后可在该次 Actions 运行中下载 `dist` 与 `dist-web`。 [CI 工作流](.github/workflows/ci.yml)
 - **GitHub Pages** 在仓库的 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**。推送到 `main` 或从 `main` 手动运行 Pages 后，完整 CI 通过才会部署该次验收的 `dist-web/`。站点地址显示在运行记录的 `github-pages` 环境中。 [Pages 工作流](.github/workflows/pages.yml)
-- **小黑盒** 使用本机 hb-sdk 的交互式登录态。下面第一条命令执行类型检查、单测、双端构建和宿主浏览器验收。第二条在同样的检查通过后上传并提审，固定使用 `--no-auto-publish`，审核通过后由开发者手动上线。`npm run deploy` 也使用这个入口。 [官方提审说明](https://docs.xiaoheihe.cn/hb_sdk/llms/guide/build-and-publish.md)
+- **小黑盒** 使用本机 hb-sdk 的交互式登录态。下面第一条命令执行类型检查、单测、双端构建和宿主浏览器验收。第二条在同样的检查通过后上传并提审，默认在审核通过后手动上线，添加 `--auto-publish` 可选择审核通过后自动上线。`npm run deploy` 也使用这个入口。 [官方提审说明](https://docs.xiaoheihe.cn/hb_sdk/llms/guide/build-and-publish.md)
 
 ```bash
 npm run release:heybox -- --dry-run

@@ -14,6 +14,7 @@ import type {
 } from '../types/celestial';
 import { AU_KM, CATALOG_MOONS, CATALOG_ORBITS, DAYS_PER_YEAR } from '../data/orbits';
 import { effectiveSolvent } from './biosphere';
+import { REAL_CATALOG_MAP } from '../data/realCatalog';
 import { clamp, createRng, pickOne, randFloat, randInt, randRange } from './prng';
 
 const tx = (zh: string, en: string): LocalizedText => ({ zh, en });
@@ -179,7 +180,7 @@ export const REAL_SOLAR_TEXTURES: Readonly<
   36: { surface: 'textures/solar/venus.webp' },
   37: { surface: 'textures/solar/mercury.webp' },
   38: { surface: 'textures/solar/pluto.webp' },
-  42: { surface: 'textures/solar/ceres.webp' },
+  42: { surface: 'textures/solar/ceres.webp', aux: 'textures/solar/ceres_relief.webp' },
   44: { surface: 'textures/solar/enceladus.webp' },
   47: { surface: 'textures/solar/uranus.webp' },
   48: { surface: 'textures/solar/neptune.webp' },
@@ -318,6 +319,124 @@ export function selectRingGeometry(params: {
 /**
  * Detailed atmosphere composition, surface pressure, and scale height.
  */
+const realAtmo: Partial<Record<number, Omit<AtmosphereDetail, 'pressureAtm'>>> = {
+  1: {
+    hasAtmosphere: true,
+
+    scaleHeightKm: 8.5,
+    summary: tx('富含游离氧的氮氧可呼吸大气', 'Oxygenated nitrogen–oxygen breathable atmosphere'),
+    composition: [
+      chem('N₂', '氮气', 'Nitrogen', 78.08, '#38bdf8'),
+      chem('O₂', '氧气', 'Oxygen', 20.95, '#34d399'),
+      chem('Ar', '氩气', 'Argon', 0.93, '#a78bfa'),
+      chem('CO₂', '二氧化碳', 'Carbon Dioxide', 0.04, '#fb923c'),
+    ],
+  },
+  36: {
+    hasAtmosphere: true,
+
+    scaleHeightKm: 15.9,
+    summary: tx('超临界温室二氧化碳大气与高空硫酸云', 'Supercritical CO₂ greenhouse with H₂SO₄ clouds'),
+    composition: [
+      chem('CO₂', '二氧化碳', 'Carbon Dioxide', 96.5, '#fb923c'),
+      chem('N₂', '氮气', 'Nitrogen', 3.48, '#38bdf8'),
+      chem('SO₂', '二氧化硫', 'Sulfur Dioxide', 0.02, '#fde047'),
+    ],
+  },
+  35: {
+    hasAtmosphere: true,
+
+    scaleHeightKm: 11.1,
+    summary: tx('稀薄寒冷的二氧化碳尘暴大气', 'Thin, frigid CO₂ dust-storm atmosphere'),
+    composition: [
+      chem('CO₂', '二氧化碳', 'Carbon Dioxide', 95.32, '#fb923c'),
+      chem('N₂', '氮气', 'Nitrogen', 2.7, '#38bdf8'),
+      chem('Ar', '氩气', 'Argon', 1.6, '#a78bfa'),
+      chem('O₂', '氧气', 'Oxygen', 0.38, '#34d399'),
+    ],
+  },
+  16: {
+    hasAtmosphere: true,
+
+    scaleHeightKm: 40.0,
+    summary: tx('浓厚橙色有机托林雾霾氮-甲烷大气', 'Dense orange tholin-haze nitrogen–methane sky'),
+    composition: [
+      chem('N₂', '氮气', 'Nitrogen', 94.2, '#38bdf8'),
+      chem('CH₄', '甲烷', 'Methane', 5.65, '#f59e0b'),
+      chem('H₂', '氢气', 'Hydrogen', 0.15, '#60a5fa'),
+    ],
+  },
+  13: {
+    pressureReference: 'cloud_layer',
+    hasAtmosphere: true,
+
+    scaleHeightKm: 27.0,
+    summary: tx('深厚氢氦对流包层与氨冰/硫氢化铵云带', 'Deep H₂/He envelope with NH₃ & NH₄SH cloud decks'),
+    composition: [
+      chem('H₂', '氢气', 'Hydrogen', 89.8, '#60a5fa'),
+      chem('He', '氦气', 'Helium', 10.0, '#fde047'),
+      chem('CH₄/NH₃', '甲烷与氨', 'Methane & Ammonia', 0.2, '#f59e0b'),
+    ],
+  },
+  14: {
+    pressureReference: 'cloud_layer',
+    hasAtmosphere: true,
+
+    scaleHeightKm: 59.5,
+    summary: tx('淡金氨云氢氦大气与北极六边形急流', 'Pale-gold H₂/He envelope with north-polar hexagon'),
+    composition: [
+      chem('H₂', '氢气', 'Hydrogen', 96.3, '#60a5fa'),
+      chem('He', '氦气', 'Helium', 3.25, '#fde047'),
+      chem('CH₄', '甲烷', 'Methane', 0.45, '#f59e0b'),
+    ],
+  },
+  47: {
+    pressureReference: 'cloud_layer',
+    hasAtmosphere: true,
+
+    scaleHeightKm: 27.7,
+    summary: tx('青蓝色富甲烷极寒冰巨星大气', 'Cyan methane-tinted frigid ice-giant envelope'),
+    composition: [
+      chem('H₂', '氢气', 'Hydrogen', 82.5, '#60a5fa'),
+      chem('He', '氦气', 'Helium', 15.2, '#fde047'),
+      chem('CH₄', '甲烷', 'Methane', 2.3, '#22d3ee'),
+    ],
+  },
+  48: {
+    pressureReference: 'cloud_layer',
+    hasAtmosphere: true,
+
+    scaleHeightKm: 19.7,
+    summary: tx('深海蓝超音速风暴甲烷云大气', 'Deep azure supersonic-wind methane atmosphere'),
+    composition: [
+      chem('H₂', '氢气', 'Hydrogen', 80.0, '#60a5fa'),
+      chem('He', '氦气', 'Helium', 18.5, '#fde047'),
+      chem('CH₄', '甲烷', 'Methane', 1.5, '#22d3ee'),
+    ],
+  },
+  38: {
+    hasAtmosphere: true,
+
+    scaleHeightKm: 60.0,
+    summary: tx('随轨道升华凝结的极稀薄蓝雾氮大气', 'Tenuous blue-haze seasonal nitrogen atmosphere'),
+    composition: [
+      chem('N₂', '氮气', 'Nitrogen', 99.0, '#38bdf8'),
+      chem('CH₄', '甲烷', 'Methane', 0.5, '#f59e0b'),
+      chem('CO', '一氧化碳', 'Carbon Monoxide', 0.5, '#94a3b8'),
+    ],
+  },
+  52: {
+    hasAtmosphere: true,
+
+    scaleHeightKm: 20.0,
+    summary: tx('氮冰间歇泉维持的极稀薄氮气层', 'Tenuous nitrogen sky fed by dark cryo-geysers'),
+    composition: [
+      chem('N₂', '氮气', 'Nitrogen', 99.4, '#38bdf8'),
+      chem('CH₄', '甲烷', 'Methane', 0.6, '#f59e0b'),
+    ],
+  },
+};
+
 export function generateAtmosphereDetail(params: {
   seedHi: number;
   seedLo: number;
@@ -336,6 +455,7 @@ export function generateAtmosphereDetail(params: {
       hasAtmosphere: false,
       pressureAtm: 0,
       scaleHeightKm: 0,
+      pressureReference: isReal ? 'not_applicable' : undefined,
       summary:
         category === 'star'
           ? tx('电离氢氦光球层与日冕等离子体', 'Ionized H/He photosphere & coronal plasma')
@@ -343,7 +463,7 @@ export function generateAtmosphereDetail(params: {
             ? tx('无大气层（事件视界与相对论吸积盘）', 'No atmosphere (event horizon & accretion disk)')
             : tx('极薄致密电离铁/碳星壳大气', 'Ultra-thin degenerate iron/carbon crust atmosphere'),
       composition:
-        category === 'star'
+        category === 'star' && !isReal
           ? [
               chem('H', '氢', 'Hydrogen', 73.5, '#60a5fa'),
               chem('He', '氦', 'Helium', 24.8, '#fde047'),
@@ -355,120 +475,17 @@ export function generateAtmosphereDetail(params: {
 
   // Real Solar System authentic atmospheres
   if (isReal && realCatalogId !== undefined) {
-    const realAtmo: Record<number, AtmosphereDetail> = {
-      1: {
-        hasAtmosphere: true,
-        pressureAtm: 1.0,
-        scaleHeightKm: 8.5,
-        summary: tx('富含游离氧的氮氧可呼吸大气', 'Oxygenated nitrogen–oxygen breathable atmosphere'),
-        composition: [
-          chem('N₂', '氮气', 'Nitrogen', 78.08, '#38bdf8'),
-          chem('O₂', '氧气', 'Oxygen', 20.95, '#34d399'),
-          chem('Ar', '氩气', 'Argon', 0.93, '#a78bfa'),
-          chem('CO₂', '二氧化碳', 'Carbon Dioxide', 0.04, '#fb923c'),
-        ],
-      },
-      36: {
-        hasAtmosphere: true,
-        pressureAtm: 92.0,
-        scaleHeightKm: 15.9,
-        summary: tx('超临界温室二氧化碳大气与高空硫酸云', 'Supercritical CO₂ greenhouse with H₂SO₄ clouds'),
-        composition: [
-          chem('CO₂', '二氧化碳', 'Carbon Dioxide', 96.5, '#fb923c'),
-          chem('N₂', '氮气', 'Nitrogen', 3.48, '#38bdf8'),
-          chem('SO₂', '二氧化硫', 'Sulfur Dioxide', 0.02, '#fde047'),
-        ],
-      },
-      35: {
-        hasAtmosphere: true,
-        pressureAtm: 0.0063,
-        scaleHeightKm: 11.1,
-        summary: tx('稀薄寒冷的二氧化碳尘暴大气', 'Thin, frigid CO₂ dust-storm atmosphere'),
-        composition: [
-          chem('CO₂', '二氧化碳', 'Carbon Dioxide', 95.32, '#fb923c'),
-          chem('N₂', '氮气', 'Nitrogen', 2.7, '#38bdf8'),
-          chem('Ar', '氩气', 'Argon', 1.6, '#a78bfa'),
-          chem('O₂', '氧气', 'Oxygen', 0.38, '#34d399'),
-        ],
-      },
-      16: {
-        hasAtmosphere: true,
-        pressureAtm: 1.45,
-        scaleHeightKm: 40.0,
-        summary: tx('浓厚橙色有机托林雾霾氮-甲烷大气', 'Dense orange tholin-haze nitrogen–methane sky'),
-        composition: [
-          chem('N₂', '氮气', 'Nitrogen', 94.2, '#38bdf8'),
-          chem('CH₄', '甲烷', 'Methane', 5.65, '#f59e0b'),
-          chem('H₂', '氢气', 'Hydrogen', 0.15, '#60a5fa'),
-        ],
-      },
-      13: {
-        hasAtmosphere: true,
-        pressureAtm: 1000,
-        scaleHeightKm: 27.0,
-        summary: tx('深厚氢氦对流包层与氨冰/硫氢化铵云带', 'Deep H₂/He envelope with NH₃ & NH₄SH cloud decks'),
-        composition: [
-          chem('H₂', '氢气', 'Hydrogen', 89.8, '#60a5fa'),
-          chem('He', '氦气', 'Helium', 10.0, '#fde047'),
-          chem('CH₄/NH₃', '甲烷与氨', 'Methane & Ammonia', 0.2, '#f59e0b'),
-        ],
-      },
-      14: {
-        hasAtmosphere: true,
-        pressureAtm: 1000,
-        scaleHeightKm: 59.5,
-        summary: tx('淡金氨云氢氦大气与北极六边形急流', 'Pale-gold H₂/He envelope with north-polar hexagon'),
-        composition: [
-          chem('H₂', '氢气', 'Hydrogen', 96.3, '#60a5fa'),
-          chem('He', '氦气', 'Helium', 3.25, '#fde047'),
-          chem('CH₄', '甲烷', 'Methane', 0.45, '#f59e0b'),
-        ],
-      },
-      47: {
-        hasAtmosphere: true,
-        pressureAtm: 1000,
-        scaleHeightKm: 27.7,
-        summary: tx('青蓝色富甲烷极寒冰巨星大气', 'Cyan methane-tinted frigid ice-giant envelope'),
-        composition: [
-          chem('H₂', '氢气', 'Hydrogen', 82.5, '#60a5fa'),
-          chem('He', '氦气', 'Helium', 15.2, '#fde047'),
-          chem('CH₄', '甲烷', 'Methane', 2.3, '#22d3ee'),
-        ],
-      },
-      48: {
-        hasAtmosphere: true,
-        pressureAtm: 1000,
-        scaleHeightKm: 19.7,
-        summary: tx('深海蓝超音速风暴甲烷云大气', 'Deep azure supersonic-wind methane atmosphere'),
-        composition: [
-          chem('H₂', '氢气', 'Hydrogen', 80.0, '#60a5fa'),
-          chem('He', '氦气', 'Helium', 18.5, '#fde047'),
-          chem('CH₄', '甲烷', 'Methane', 1.5, '#22d3ee'),
-        ],
-      },
-      38: {
-        hasAtmosphere: true,
-        pressureAtm: 0.00001,
-        scaleHeightKm: 60.0,
-        summary: tx('随轨道升华凝结的极稀薄蓝雾氮大气', 'Tenuous blue-haze seasonal nitrogen atmosphere'),
-        composition: [
-          chem('N₂', '氮气', 'Nitrogen', 99.0, '#38bdf8'),
-          chem('CH₄', '甲烷', 'Methane', 0.5, '#f59e0b'),
-          chem('CO', '一氧化碳', 'Carbon Monoxide', 0.5, '#94a3b8'),
-        ],
-      },
-      52: {
-        hasAtmosphere: true,
-        pressureAtm: 0.000014,
-        scaleHeightKm: 20.0,
-        summary: tx('氮冰间歇泉维持的极稀薄氮气层', 'Tenuous nitrogen sky fed by dark cryo-geysers'),
-        composition: [
-          chem('N₂', '氮气', 'Nitrogen', 99.4, '#38bdf8'),
-          chem('CH₄', '甲烷', 'Methane', 0.6, '#f59e0b'),
-        ],
-      },
-    };
-    if (realAtmo[realCatalogId]) return realAtmo[realCatalogId];
+    const archived = realAtmo[realCatalogId];
+    if (archived) return { ...structuredClone(archived), pressureAtm: p.atmosphereAtm };
+    const exosphere = REAL_CATALOG_MAP.get(realCatalogId)?.isSolarSystem;
+    const summary = realCatalogId === 42 ? tx('极稀薄的外逸层，有短暂水蒸气活动的证据。', 'An extremely tenuous exosphere with evidence of intermittent water vapour.')
+      : realCatalogId === 37 ? tx('太阳风与微流星体从地表释放原子，形成极稀薄的外逸层。', 'Surface atoms released by the solar wind and impacts form a tenuous exosphere.')
+      : realCatalogId === 53 ? tx('遮星观测尚未检出可辨认的大气。', 'Occultation measurements have not detected a substantial atmosphere.')
+      : exosphere ? tx('地表接近真空，气体可能仅为痕量或短暂喷发物。', 'Near-vacuum conditions, with at most trace or transient gas.')
+      : realCatalogId === 30 ? tx('光谱检出甲烷和二氧化碳，深层压强及组分比例未定。', 'Spectra show methane and carbon dioxide. Deep pressure and abundances remain uncertain.')
+      : tx('星表未给出实测表面气压及完整成分。', 'The archive has no measured surface pressure or complete mixture.');
+    return { hasAtmosphere: !exosphere && category === 'gas_giant', pressureAtm: p.atmosphereAtm,
+      pressureReference: exosphere ? undefined : 'unmeasured', scaleHeightKm: 0, summary, composition: [] };
   }
 
   const rng = createRng(seedHi ^ 0x4a7f219, seedLo ^ 0x31b8c5, 0xa705);
@@ -678,6 +695,77 @@ export function generateAtmosphereDetail(params: {
 /**
  * Detailed ocean composition, average/max depth, subsurface flag, and surface coverage.
  */
+const realOceans: Partial<Record<number, OceanDetail>> = {
+  1: {
+    hasOcean: true,
+    isSubsurface: false,
+    avgDepthKm: 3.68,
+    maxDepthKm: 10.98,
+    coveragePercent: 71,
+    summary: tx('全球连通液态盐水海洋（马里亚纳海沟最深 10.98 km）', 'Global saline liquid-water ocean (Mariana Trench 10.98 km)'),
+    composition: [
+      chem('H₂O', '液态水', 'Water', 96.5, '#0ea5e9'),
+      chem('NaCl', '氯化钠盐类', 'Dissolved Salts', 3.45, '#e2e8f0'),
+      chem('Mg/Ca', '镁钙矿物', 'Minerals', 0.05, '#22d3ee'),
+    ],
+  },
+  15: {
+    evidence: 'model',
+    hasOcean: true,
+    isSubsurface: true,
+    avgDepthKm: 100,
+    maxDepthKm: 120,
+    coveragePercent: 100,
+    summary: tx('20 km 冰壳之下深达百公里的全球咸水海洋', '100 km-deep global salty ocean sealed beneath 20 km of ice'),
+    composition: [
+      chem('H₂O', '液态水', 'Water', 94.5, '#0ea5e9'),
+      chem('MgSO₄', '硫酸镁盐', 'Magnesium Sulfate', 3.5, '#a78bfa'),
+      chem('NaCl', '氯化钠', 'Sodium Chloride', 2.0, '#e2e8f0'),
+    ],
+  },
+  16: {
+    evidence: 'model',
+    hasOcean: true,
+    isSubsurface: false,
+    avgDepthKm: 0.16,
+    maxDepthKm: 0.3,
+    coveragePercent: 2,
+    summary: tx('极地已观测到液态甲烷和乙烷湖海；深度及组分比例取代表性估算。', 'Observed polar methane–ethane seas. Depth and composition are representative estimates.'),
+    composition: [
+      chem('CH₄', '液态甲烷', 'Liquid Methane', 58.0, '#f59e0b'),
+      chem('C₂H₆', '液态乙烷', 'Liquid Ethane', 35.0, '#d97706'),
+      chem('N₂', '溶解氮', 'Dissolved Nitrogen', 7.0, '#38bdf8'),
+    ],
+  },
+  44: {
+    evidence: 'model',
+    hasOcean: true,
+    isSubsurface: true,
+    avgDepthKm: 38,
+    maxDepthKm: 45,
+    coveragePercent: 100,
+    summary: tx('冰壳之下富含热液羽流与有机物的全球水氨海', 'Global subsurface H₂O–NH₃ ocean venting hydrothermal plumes'),
+    composition: [
+      chem('H₂O', '液态水', 'Water', 96.0, '#0ea5e9'),
+      chem('NaCl/Na₂CO₃', '碱性盐类', 'Alkaline Salts', 2.6, '#e2e8f0'),
+      chem('NH₃', '氨抗冻剂', 'Ammonia', 1.4, '#a78bfa'),
+    ],
+  },
+  50: {
+    evidence: 'model',
+    hasOcean: true,
+    isSubsurface: true,
+    avgDepthKm: 100,
+    maxDepthKm: 130,
+    coveragePercent: 100,
+    summary: tx('夹在高压冰层间的百公里深层夹心盐水海', '100 km subsurface ocean sandwiched between high-pressure ice layers'),
+    composition: [
+      chem('H₂O', '液态水', 'Water', 95.0, '#0ea5e9'),
+      chem('MgSO₄', '硫酸镁盐', 'Magnesium Sulfate', 5.0, '#a78bfa'),
+    ],
+  },
+};
+
 export function generateOceanDetail(params: {
   seedHi: number;
   seedLo: number;
@@ -704,6 +792,21 @@ export function generateOceanDetail(params: {
   } = params;
   const effSolvent = effectiveSolvent(biosphere, candidateSolvent);
 
+  if (isReal && realCatalogId !== undefined) {
+    const archived = realOceans[realCatalogId];
+    if (archived) return structuredClone(archived);
+    const subsurface = realCatalogId === 38 || realCatalogId === 51;
+    const unknown = !REAL_CATALOG_MAP.get(realCatalogId)?.isSolarSystem && (category === 'terrestrial' || category === 'gas_giant');
+    const summary = realCatalogId === 38 ? tx('冰壳下可能保存液态水海洋，范围和深度尚未确定。', 'A subsurface water ocean is possible. Its extent and depth are unknown.')
+      : realCatalogId === 51 ? tx('磁场数据容许冰下咸水层，厚度及成分尚未确定。', 'Magnetic measurements allow a subsurface briny layer of uncertain thickness and composition.')
+      : realCatalogId === 42 ? tx('奥卡托坑盐类记录了地下卤水活动，地表没有已知的液态海。', 'Occator salts record subsurface brine activity. No surface sea is known.')
+      : realCatalogId === 52 ? tx('地表覆盖固态氮冰，可见间歇喷流。', 'Solid nitrogen ice and active plumes occur on the surface.')
+      : unknown ? tx('尚无经确认的海洋覆盖率、深度或组分。', 'Ocean coverage, depth and composition have not been established.')
+      : tx('没有已知的地表液态海洋。', 'No known surface liquid ocean.');
+    return { hasOcean: false, isSubsurface: subsurface, evidence: subsurface || unknown ? 'unconfirmed' : undefined,
+      avgDepthKm: 0, maxDepthKm: 0, coveragePercent: 0, summary, composition: [] };
+  }
+
   if (category !== 'terrestrial' && !(category === 'gas_giant' && subtype === 'sub_neptune' && effSolvent === 'supercritical_ocean')) {
     return {
       hasOcean: false,
@@ -717,90 +820,6 @@ export function generateOceanDetail(params: {
           : tx('无液态海洋', 'No liquid ocean'),
       composition: [],
     };
-  }
-
-  // Authentic Solar System hydrospheres
-  if (isReal && realCatalogId !== undefined) {
-    const realOceans: Record<number, OceanDetail> = {
-      1: {
-        hasOcean: true,
-        isSubsurface: false,
-        avgDepthKm: 3.68,
-        maxDepthKm: 10.98,
-        coveragePercent: 71,
-        summary: tx('全球连通液态盐水海洋（马里亚纳海沟最深 10.98 km）', 'Global saline liquid-water ocean (Mariana Trench 10.98 km)'),
-        composition: [
-          chem('H₂O', '液态水', 'Water', 96.5, '#0ea5e9'),
-          chem('NaCl', '氯化钠盐类', 'Dissolved Salts', 3.45, '#e2e8f0'),
-          chem('Mg/Ca', '镁钙矿物', 'Minerals', 0.05, '#22d3ee'),
-        ],
-      },
-      15: {
-        hasOcean: true,
-        isSubsurface: true,
-        avgDepthKm: 100,
-        maxDepthKm: 120,
-        coveragePercent: 100,
-        summary: tx('20 km 冰壳之下深达百公里的全球咸水海洋', '100 km-deep global salty ocean sealed beneath 20 km of ice'),
-        composition: [
-          chem('H₂O', '液态水', 'Water', 94.5, '#0ea5e9'),
-          chem('MgSO₄', '硫酸镁盐', 'Magnesium Sulfate', 3.5, '#a78bfa'),
-          chem('NaCl', '氯化钠', 'Sodium Chloride', 2.0, '#e2e8f0'),
-        ],
-      },
-      16: {
-        hasOcean: true,
-        isSubsurface: false,
-        avgDepthKm: 0.16,
-        maxDepthKm: 0.3,
-        coveragePercent: 2,
-        summary: tx('极地液态甲烷/乙烷湖海（深处另藏百公里水氨暗海）', 'Polar methane–ethane seas (plus a deep subsurface water-ammonia ocean)'),
-        composition: [
-          chem('CH₄', '液态甲烷', 'Liquid Methane', 58.0, '#f59e0b'),
-          chem('C₂H₆', '液态乙烷', 'Liquid Ethane', 35.0, '#d97706'),
-          chem('N₂', '溶解氮', 'Dissolved Nitrogen', 7.0, '#38bdf8'),
-        ],
-      },
-      44: {
-        hasOcean: true,
-        isSubsurface: true,
-        avgDepthKm: 38,
-        maxDepthKm: 45,
-        coveragePercent: 100,
-        summary: tx('冰壳之下富含热液羽流与有机物的全球水氨海', 'Global subsurface H₂O–NH₃ ocean venting hydrothermal plumes'),
-        composition: [
-          chem('H₂O', '液态水', 'Water', 96.0, '#0ea5e9'),
-          chem('NaCl/Na₂CO₃', '碱性盐类', 'Alkaline Salts', 2.6, '#e2e8f0'),
-          chem('NH₃', '氨抗冻剂', 'Ammonia', 1.4, '#a78bfa'),
-        ],
-      },
-      50: {
-        hasOcean: true,
-        isSubsurface: true,
-        avgDepthKm: 100,
-        maxDepthKm: 130,
-        coveragePercent: 100,
-        summary: tx('夹在高压冰层间的百公里深层夹心盐水海', '100 km subsurface ocean sandwiched between high-pressure ice layers'),
-        composition: [
-          chem('H₂O', '液态水', 'Water', 95.0, '#0ea5e9'),
-          chem('MgSO₄', '硫酸镁盐', 'Magnesium Sulfate', 5.0, '#a78bfa'),
-        ],
-      },
-      38: {
-        hasOcean: true,
-        isSubsurface: true,
-        avgDepthKm: 80,
-        maxDepthKm: 100,
-        coveragePercent: 100,
-        summary: tx('斯普特尼克平原之下由氨防冻维持的冰下残余海', 'Ammonia-antifreeze subsurface ocean beneath Sputnik Planitia'),
-        composition: [
-          chem('H₂O', '液态水', 'Water', 92.0, '#0ea5e9'),
-          chem('NH₃', '液氨', 'Ammonia', 6.5, '#a78bfa'),
-          chem('CH₃OH', '甲醇', 'Methanol', 1.5, '#34d399'),
-        ],
-      },
-    };
-    if (realOceans[realCatalogId]) return realOceans[realCatalogId];
   }
 
   const rng = createRng(seedHi ^ 0x7c159a, seedLo ^ 0x10ce4a, 0x0cea);
@@ -999,6 +1018,67 @@ export function generateOceanDetail(params: {
 /**
  * Companion hierarchy: Stars -> planet count; Planets -> moon count; Moons -> parent world.
  */
+// IAU-recognized satellite counts from https://ssd.jpl.nasa.gov/sats/discovery.html (2026-12-07).
+const realSystems: Partial<Record<number, CompanionSystem>> = {
+  // Stars
+  2: {
+    kind: 'stellar_system',
+    planetCount: 8,
+    habitableZonePlanets: 1,
+    note: tx('8 颗大行星 · 5+ 颗矮行星 · 小行星带与柯伊伯带', '8 major planets · 5+ dwarf planets · Kuiper Belt'),
+  },
+  40: {
+    kind: 'stellar_system',
+    planetCount: 2,
+    habitableZonePlanets: 1,
+    note: tx('已知拥有比邻星 b 与 d（南门二三合星成员）', 'Hosts Proxima b & d (Alpha Centauri triple member)'),
+  },
+  41: {
+    kind: 'stellar_system',
+    planetCount: 4,
+    habitableZonePlanets: 0,
+    note: tx('4 颗亚地球级岩质行星紧凑绕行', '4 sub-Earth rocky planets in tight orbits'),
+  },
+  8: {
+    kind: 'stellar_system',
+    note: tx('周围为膨胀中的蟹状星云超新星遗迹', 'Embedded in the expanding Crab Nebula remnant'),
+  },
+  20: {
+    kind: 'stellar_system',
+    note: tx('与白矮星天狼星 B 组成双星系统', 'Binary system with white dwarf Sirius B'),
+  },
+  59: {
+    kind: 'stellar_system',
+    note: tx('南门二三合星主星，宜居带存候选巨行星', 'Primary of Alpha Centauri triple; habitable-zone candidate'),
+  },
+  // Planets
+  1: { kind: 'planetary_system', moonCount: 1, majorMoonsCount: 1, note: tx('月球（异常庞大的稳定潮汐伴星）', 'The Moon (unusually large axial stabilizer)') },
+  37: { kind: 'planetary_system', moonCount: 0, majorMoonsCount: 0, note: tx('无天然卫星', 'No natural moons') },
+  36: { kind: 'planetary_system', moonCount: 0, majorMoonsCount: 0, note: tx('无天然卫星', 'No natural moons') },
+  35: { kind: 'planetary_system', moonCount: 2, majorMoonsCount: 0, note: tx('火卫一 (Phobos) 与火卫二 (Deimos)', 'Phobos & Deimos') },
+  13: { kind: 'planetary_system', moonCount: 115, majorMoonsCount: 4, note: tx('115 颗卫星（含 4 颗伽利略大卫星）', '115 known moons (4 Galilean major moons)') },
+  14: { kind: 'planetary_system', moonCount: 293, majorMoonsCount: 7, note: tx('293 颗卫星（太阳系卫星之王，含土卫六与土卫二）', '293 known moons (most in Solar System, incl. Titan & Enceladus)') },
+  47: { kind: 'planetary_system', moonCount: 29, majorMoonsCount: 5, note: tx('29 颗卫星（含 5 颗莎士比亚系大冰卫星）', '29 known moons (5 major icy moons)') },
+  48: { kind: 'planetary_system', moonCount: 16, majorMoonsCount: 1, note: tx('16 颗卫星（逆行大卫星海卫一主导系统）', '16 known moons (dominated by retrograde Triton)') },
+  38: { kind: 'planetary_system', moonCount: 5, majorMoonsCount: 1, note: tx('5 颗卫星（与冥卫一构成双矮行星质心系统）', '5 moons (binary dwarf-planet pair with Charon)') },
+  // Moons -> parent body
+  34: { kind: 'satellite', parentName: tx('地球', 'Earth'), note: tx('绕地球公转（潮汐锁定）', 'Orbits Earth (tidally locked)') },
+  43: { kind: 'satellite', parentName: tx('火星', 'Mars'), note: tx('低轨绕火星公转，正缓慢坠向洛希极限', 'Low Martian orbit, spiraling toward Roche limit') },
+  49: { kind: 'satellite', parentName: tx('木星', 'Jupiter'), note: tx('伽利略卫星 · 拉普拉斯轨道共振', 'Galilean moon · Laplace resonance') },
+  15: { kind: 'satellite', parentName: tx('木星', 'Jupiter'), note: tx('伽利略卫星 · 冰下海洋受木星潮汐加热', 'Galilean moon · tidally heated by Jupiter') },
+  50: { kind: 'satellite', parentName: tx('木星', 'Jupiter'), note: tx('太阳系最大卫星，自带内禀磁场', 'Largest moon in Solar System, own magnetosphere') },
+  51: { kind: 'satellite', parentName: tx('木星', 'Jupiter'), note: tx('伽利略最外侧大卫星，远离强辐射带', 'Outermost Galilean moon, outside peak radiation') },
+  16: { kind: 'satellite', parentName: tx('土星', 'Saturn'), note: tx('唯一拥有浓厚大气与液态海的卫星', 'Only moon with dense atmosphere & surface seas') },
+  44: { kind: 'satellite', parentName: tx('土星', 'Saturn'), note: tx('南极冰喷泉直接补给土星 E 环', 'South-polar cryogeysers feed Saturn’s E ring') },
+  52: { kind: 'satellite', parentName: tx('海王星', 'Neptune'), note: tx('逆行捕获的柯伊伯带大天体', 'Retrograde captured Kuiper Belt world') },
+  53: { kind: 'satellite', parentName: tx('冥王星', 'Pluto'), note: tx('与冥王星双向潮汐锁定', 'Mutually tidally locked with Pluto') },
+  21: { kind: 'stellar_system', note: tx('与蓝超巨星 HDE 226868 构成吸积双星。', 'Accreting binary with the blue supergiant HDE 226868.') },
+  25: { kind: 'planetary_system', note: tx('食事件的候选伴体；环系解释及卫星数量均未确认。', 'Candidate companion inferred from an eclipse. Rings and moons remain unconfirmed.') },
+  42: { kind: 'planetary_system', moonCount: 0, note: tx('谷神星没有已知天然卫星。', 'Ceres has no known moons.') },
+  60: { kind: 'stellar_system', note: tx('南门二三合星成员，与南门二 A 互绕。', 'A member of the Alpha Centauri triple, orbiting the common barycentre with A.') },
+  63: { kind: 'stellar_system', note: tx('与天狼星 A 互绕的白矮星。', 'White dwarf orbiting Sirius A.') },
+};
+
 export function generateCompanionSystem(params: {
   seedHi: number;
   seedLo: number;
@@ -1011,67 +1091,11 @@ export function generateCompanionSystem(params: {
   const { seedHi, seedLo, category, subtype, physics: p, isReal, realCatalogId } = params;
 
   if (isReal && realCatalogId !== undefined) {
-    const realSystems: Record<number, CompanionSystem> = {
-      // Stars
-      2: {
-        kind: 'stellar_system',
-        planetCount: 8,
-        habitableZonePlanets: 1,
-        note: tx('8 颗大行星 · 5+ 颗矮行星 · 小行星带与柯伊伯带', '8 major planets · 5+ dwarf planets · Kuiper Belt'),
-      },
-      40: {
-        kind: 'stellar_system',
-        planetCount: 2,
-        habitableZonePlanets: 1,
-        note: tx('已知拥有比邻星 b 与 d（南门二三合星成员）', 'Hosts Proxima b & d (Alpha Centauri triple member)'),
-      },
-      41: {
-        kind: 'stellar_system',
-        planetCount: 4,
-        habitableZonePlanets: 0,
-        note: tx('4 颗亚地球级岩质行星紧凑绕行', '4 sub-Earth rocky planets in tight orbits'),
-      },
-      8: {
-        kind: 'stellar_system',
-        planetCount: 0,
-        habitableZonePlanets: 0,
-        note: tx('周围为膨胀中的蟹状星云超新星遗迹', 'Embedded in the expanding Crab Nebula remnant'),
-      },
-      20: {
-        kind: 'stellar_system',
-        planetCount: 0,
-        habitableZonePlanets: 0,
-        note: tx('与白矮星天狼星 B 组成双星系统', 'Binary system with white dwarf Sirius B'),
-      },
-      59: {
-        kind: 'stellar_system',
-        planetCount: 1,
-        habitableZonePlanets: 1,
-        note: tx('南门二三合星主星，宜居带存候选巨行星', 'Primary of Alpha Centauri triple; habitable-zone candidate'),
-      },
-      // Planets
-      1: { kind: 'planetary_system', moonCount: 1, majorMoonsCount: 1, note: tx('月球（异常庞大的稳定潮汐伴星）', 'The Moon (unusually large axial stabilizer)') },
-      37: { kind: 'planetary_system', moonCount: 0, majorMoonsCount: 0, note: tx('无天然卫星', 'No natural moons') },
-      36: { kind: 'planetary_system', moonCount: 0, majorMoonsCount: 0, note: tx('无天然卫星', 'No natural moons') },
-      35: { kind: 'planetary_system', moonCount: 2, majorMoonsCount: 0, note: tx('火卫一 (Phobos) 与火卫二 (Deimos)', 'Phobos & Deimos') },
-      13: { kind: 'planetary_system', moonCount: 95, majorMoonsCount: 4, note: tx('95 颗卫星（含 4 颗伽利略大卫星）', '95 known moons (4 Galilean major moons)') },
-      14: { kind: 'planetary_system', moonCount: 146, majorMoonsCount: 7, note: tx('146 颗卫星（太阳系卫星之王，含土卫六与土卫二）', '146 known moons (most in Solar System, incl. Titan & Enceladus)') },
-      47: { kind: 'planetary_system', moonCount: 28, majorMoonsCount: 5, note: tx('28 颗卫星（含 5 颗莎士比亚系大冰卫星）', '28 known moons (5 major icy moons)') },
-      48: { kind: 'planetary_system', moonCount: 16, majorMoonsCount: 1, note: tx('16 颗卫星（逆行大卫星海卫一主导系统）', '16 known moons (dominated by retrograde Triton)') },
-      38: { kind: 'planetary_system', moonCount: 5, majorMoonsCount: 1, note: tx('5 颗卫星（与冥卫一构成双矮行星质心系统）', '5 moons (binary dwarf-planet pair with Charon)') },
-      // Moons -> parent body
-      34: { kind: 'satellite', parentName: tx('地球', 'Earth'), note: tx('绕地球公转（潮汐锁定）', 'Orbits Earth (tidally locked)') },
-      43: { kind: 'satellite', parentName: tx('火星', 'Mars'), note: tx('低轨绕火星公转，正缓慢坠向洛希极限', 'Low Martian orbit, spiraling toward Roche limit') },
-      49: { kind: 'satellite', parentName: tx('木星', 'Jupiter'), note: tx('伽利略卫星 · 拉普拉斯轨道共振', 'Galilean moon · Laplace resonance') },
-      15: { kind: 'satellite', parentName: tx('木星', 'Jupiter'), note: tx('伽利略卫星 · 冰下海洋受木星潮汐加热', 'Galilean moon · tidally heated by Jupiter') },
-      50: { kind: 'satellite', parentName: tx('木星', 'Jupiter'), note: tx('太阳系最大卫星，自带内禀磁场', 'Largest moon in Solar System, own magnetosphere') },
-      51: { kind: 'satellite', parentName: tx('木星', 'Jupiter'), note: tx('伽利略最外侧大卫星，远离强辐射带', 'Outermost Galilean moon, outside peak radiation') },
-      16: { kind: 'satellite', parentName: tx('土星', 'Saturn'), note: tx('唯一拥有浓厚大气与液态海的卫星', 'Only moon with dense atmosphere & surface seas') },
-      44: { kind: 'satellite', parentName: tx('土星', 'Saturn'), note: tx('南极冰喷泉直接补给土星 E 环', 'South-polar cryogeysers feed Saturn’s E ring') },
-      52: { kind: 'satellite', parentName: tx('海王星', 'Neptune'), note: tx('逆行捕获的柯伊伯带大天体', 'Retrograde captured Kuiper Belt world') },
-      53: { kind: 'satellite', parentName: tx('冥王星', 'Pluto'), note: tx('与冥王星双向潮汐锁定', 'Mutually tidally locked with Pluto') },
-    };
-    if (realSystems[realCatalogId]) return realSystems[realCatalogId];
+    const archived = realSystems[realCatalogId];
+    if (archived) return structuredClone(archived);
+    if (category === 'terrestrial' || category === 'gas_giant') return { kind: 'planetary_system' };
+    if (category === 'star' || category === 'compact') return { kind: 'stellar_system' };
+    return { kind: 'unknown', note: tx('本名录未收录经确认的伴星数量。', 'A confirmed companion count is unavailable in this archive.') };
   }
 
   const rng = createRng(seedHi ^ 0x9931ab, seedLo ^ 0x5521cd, 0xc039);

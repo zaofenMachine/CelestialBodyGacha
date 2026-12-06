@@ -396,7 +396,7 @@ export function renderCelestial2D(
       const rr = radius * (1.35 + band * 0.21);
       ctx.strokeStyle = rgbStr(
         band % 2 === 0 ? v.accentColor : v.secondaryColor,
-        (0.28 + v.ringDensity * 0.42) * (frontHalf ? 1 : 0.72),
+        (v.ringOpticalDepth ?? (0.28 + v.ringDensity * 0.42)) * (frontHalf ? 1 : 0.72),
       );
       ctx.lineWidth = radius * 0.14;
       ctx.beginPath();

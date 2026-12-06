@@ -38,6 +38,7 @@ export const UI_STRINGS = {
   newBadge: { zh: '新发现', en: 'NEW' },
   recordBadge: { zh: '破纪录!', en: 'RECORD!' },
   realBadge: { zh: '真实天体', en: 'REAL' },
+  candidateBadge: { zh: '候选天体', en: 'Candidate' },
   sharedBadge: { zh: '观测共享', en: 'SHARED' },
   namingBadge: { zh: '专属命名', en: 'NAMED' },
   civilizationBadge: { zh: '文明火花', en: 'CIV SPARK' },

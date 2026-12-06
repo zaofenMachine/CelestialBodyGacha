@@ -51,6 +51,7 @@ interface CelestialCardProps {
 }
 
 const SURVIVAL_BADGE_STYLES: Record<CelestialBody['survival']['tier'], string> = {
+  undetermined: 'bg-slate-700/30 text-slate-200 border-slate-400/30',
   instant_vaporize: 'bg-rose-500/20 text-rose-200 border-rose-400/40',
   seconds: 'bg-orange-500/20 text-orange-200 border-orange-400/40',
   minutes: 'bg-amber-500/20 text-amber-200 border-amber-400/40',
@@ -76,6 +77,7 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [tilting, setTilting] = useState(false);
 
+  const [mappedVisual, setMappedVisual] = useState<CelestialBody['visual'] | null>(null);
   const activeVisual = body.visual;
   const orbital = body.orbitalDetail;
   const activePhysics = body.physics;
@@ -84,6 +86,18 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
   const moons = body.companions.moonCount;
   const moonSummary = moons === undefined ? (lang === 'zh' ? '卫星数量未定' : 'Moon count unknown')
     : lang === 'zh' ? `${moons} 颗卫星` : `${moons} Moon(s)`;
+
+  const companions = body.companions;
+  let companionSummary = lang === 'zh' ? '数量未定' : 'Count unknown';
+  if (companions.kind === 'stellar_system' && companions.planetCount !== undefined) {
+    companionSummary = lang === 'zh' ? `${companions.planetCount} 颗行星` : `${companions.planetCount} planet(s)`;
+  } else if (companions.kind === 'planetary_system') {
+    companionSummary = moonSummary;
+  } else if (companions.parentName) {
+    companionSummary = (lang === 'zh' ? '绕行 ' : 'Orbits ') + pickText(companions.parentName, lang);
+  } else if (companions.kind === 'solitary') {
+    companionSummary = moons ? moonSummary : lang === 'zh' ? '孤立天体' : 'Solitary';
+  }
 
   const subtypeDef = SUBTYPE_MAP[body.subtype];
   const bio = body.biosphere;
@@ -170,6 +184,7 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
             <LiveCelestialCanvas
               visual={activeVisual}
               previewIdentity={body.uid}
+              onSurfaceMapRendered={setMappedVisual}
               interactive={true}
               paused={paused}
             />
@@ -184,7 +199,7 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
               </span>
               {body.isReal && (
                 <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-200 border border-amber-300/45 backdrop-blur-md">
-                  ★ {pickText(UI_STRINGS.realBadge, lang)}
+                  {body.catalogCandidate ? '☆' : '★'} {pickText(body.catalogCandidate ? UI_STRINGS.candidateBadge : UI_STRINGS.realBadge, lang)}
                 </span>
               )}
               {body.isFictional && <span className="fictional-badge">✦ {lang === 'zh' ? '虚构星界' : 'FICTIONAL'}</span>}
@@ -276,7 +291,7 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                 <span className="font-mono-sci text-[10px] text-slate-300/80 bg-black/55 px-2 py-0.5 rounded backdrop-blur-sm truncate">
                   {body.serialDisplay}
                 </span>
-                {body.visual.surfaceTextureKey && (
+                {mappedVisual === activeVisual && (
                   <span className="font-mono-sci text-[9px] text-sky-200/90 bg-sky-500/20 border border-sky-400/35 px-1.5 py-0.5 rounded backdrop-blur-sm shrink-0">
                     {lang === 'zh' ? '真实测绘贴图' : 'Real Map'}
                   </span>
@@ -312,7 +327,7 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                   </h2>
                 </div>
                 <p className="text-[11px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                  <span className="text-slate-200 font-medium">{pickText(subtypeDef.name, lang)}</span>
+                  <span className="text-slate-200 font-medium">{pickText(body.catalogClass ?? subtypeDef.name, lang)}</span>
                   {body.isFictional && body.fictionalWork && (
                     <span className="rounded border border-fuchsia-400/40 bg-fuchsia-950/70 px-1.5 text-fuchsia-200"
                       title={body.fictionalMedium && pickText(body.fictionalMedium, lang)}>{pickText(body.fictionalWork, lang)}</span>
@@ -325,13 +340,13 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                       <span className="font-mono-sci text-sky-300">{activePhysics.spectralClass}</span>
                     </>
                   )}
-                  {body.companions.kind === 'stellar_system' && (
+                  {body.companions.kind === 'stellar_system' && body.companions.planetCount !== undefined && (
                     <>
                       <span>·</span>
                       <span className="font-mono-sci text-indigo-300">
                         {lang === 'zh'
-                          ? `${body.companions.planetCount ?? 0} 行星`
-                          : `${body.companions.planetCount ?? 0} planets`}
+                          ? `${body.companions.planetCount} 行星`
+                          : `${body.companions.planetCount} planets`}
                       </span>
                     </>
                   )}
@@ -444,7 +459,7 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-bold" style={{ color: compMeta.color }}>
                   <Dna className="w-3.5 h-3.5 shrink-0" />
-                  <span>{pickText(compMeta.name, lang)}</span>
+                  <span>{body.isReal && !bio.hasLife ? (lang === 'zh' ? '生命尚未确认' : 'Life unconfirmed') : pickText(compMeta.name, lang)}</span>
                 </div>
                 {/* 6-pip complexity progression meter (L1–L6 Transcendent) */}
                 <div className="flex items-center gap-1 shrink-0" title={`Complexity L${bio.complexityLevel}/6`}>
@@ -597,21 +612,7 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                   </span>
                 </div>
                 <span className="font-mono-sci text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-100 border border-indigo-400/35">
-                  {body.companions.kind === 'stellar_system'
-                    ? lang === 'zh'
-                      ? `${body.companions.planetCount ?? 0} 颗行星`
-                      : `${body.companions.planetCount ?? 0} Planet(s)`
-                      : body.companions.kind === 'planetary_system'
-                        ? moonSummary
-                      : body.companions.kind === 'satellite' && body.companions.parentName
-                        ? `${lang === 'zh' ? '绕行 ' : 'Orbits '}${pickText(body.companions.parentName, lang)}`
-                        : body.companions.moonCount
-                          ? lang === 'zh'
-                            ? `${body.companions.moonCount} 颗伴星`
-                            : `${body.companions.moonCount} Moonlet`
-                          : lang === 'zh'
-                            ? '孤立天体'
-                            : 'Solitary'}
+                  {companionSummary}
                 </span>
               </div>
               {body.companions.note && (
@@ -627,7 +628,10 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                   <span>{lang === 'zh' ? '大气层与气体成分' : 'Atmosphere & Gas Mix'}</span>
                 </div>
                 <span className="font-mono-sci text-[11px] font-bold text-sky-100">
-                  {body.atmosphereDetail.hasAtmosphere
+                  {body.atmosphereDetail.pressureReference === 'cloud_layer' && (lang === 'zh' ? '云层参考 · ' : 'Cloud reference · ')}
+                  {body.atmosphereDetail.pressureReference === 'unmeasured' ? (lang === 'zh' ? '气压未测定' : 'Pressure unmeasured')
+                    : body.atmosphereDetail.pressureReference === 'not_applicable' ? (lang === 'zh' ? '不适用' : 'Not applicable')
+                    : body.atmosphereDetail.hasAtmosphere
                     ? body.atmosphereDetail.pressureAtm >= 100
                       ? `${Math.round(body.atmosphereDetail.pressureAtm).toLocaleString()} atm`
                       : body.atmosphereDetail.pressureAtm >= 0.01
@@ -709,7 +713,8 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                   </span>
                 </div>
                 <span className="font-mono-sci text-[11px] font-bold text-cyan-100">
-                  {body.oceanDetail.hasOcean
+                  {body.oceanDetail.evidence === 'model' && (lang === 'zh' ? '估算 · ' : 'Estimate · ')}
+                  {body.oceanDetail.evidence === 'unconfirmed' ? (lang === 'zh' ? '尚未确认' : 'Unconfirmed') : body.oceanDetail.hasOcean
                     ? lang === 'zh'
                       ? `均深 ${body.oceanDetail.avgDepthKm} km · 覆盖 ${body.oceanDetail.coveragePercent}%`
                       : `Avg ${body.oceanDetail.avgDepthKm} km · ${body.oceanDetail.coveragePercent}%`
@@ -765,6 +770,7 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                     : lang === 'zh' ? '天文档案' : 'Astronomical Dossier'}
                 </div>
                 {pickText(body.lore, lang)}
+                {body.parameterNotes && <p className="mt-2 text-slate-400">{pickText(body.parameterNotes, lang)}</p>}
               </div>
             )}
           </div>

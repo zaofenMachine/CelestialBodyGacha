@@ -51,6 +51,13 @@ export function inferCandidateSolvent(
   isReal = false,
   realCatalogId?: number,
 ): SolventType {
+  if (isReal) {
+    if (realCatalogId === 1) return 'liquid_water';
+    if (realCatalogId === 16) return 'liquid_methane';
+    if (realCatalogId === 15 || realCatalogId === 44 || realCatalogId === 50) return 'subsurface_water_ammonia';
+    if (realCatalogId === 36) return 'sulfuric_cloud';
+    return category === 'gas_giant' ? 'gas_cloud_deck' : 'none';
+  }
   if (category === 'star' || category === 'black_hole') {
     return 'stellar_megastructure';
   }
@@ -61,17 +68,6 @@ export function inferCandidateSolvent(
     return p.radiusKm > 80 && roll01 < 0.24 ? 'radiosynthetic_vacuum' : 'none';
   }
 
-  // Real Solar System accurate solvents
-  if (isReal && realCatalogId !== undefined) {
-    if (realCatalogId === 1) return 'liquid_water';
-    if (realCatalogId === 16) return 'liquid_methane'; // Titan
-    if (realCatalogId === 15 || realCatalogId === 44 || realCatalogId === 50 || realCatalogId === 51) {
-      return 'subsurface_water_ammonia';
-    }
-    if (realCatalogId === 36) return 'sulfuric_cloud'; // Venus
-    if (realCatalogId === 52 || realCatalogId === 38) return 'liquid_nitrogen'; // Triton / Pluto cryo
-    if (category === 'gas_giant') return 'gas_cloud_deck';
-  }
 
   if (category === 'gas_giant') {
     if (subtype === 'sub_neptune') {
@@ -231,10 +227,12 @@ export function generateBiosphere(params: {
     hasCivilizationSparkAnomaly = false,
   } = params;
 
-  if (isReal && realCatalogId !== undefined) {
-    const exact = getRealCatalogBiosphere(realCatalogId);
-    if (exact) return exact;
-  }
+  if (isReal) return getRealCatalogBiosphere(realCatalogId ?? 0) ?? {
+    ...STERILE_BIOSPHERE,
+    archetypeName: { zh: '生命尚未确认', en: 'Life unconfirmed' },
+    ecologySummary: { zh: '目前没有经确认的地外生命观测记录。', en: 'Life beyond Earth has yet to be confirmed.' },
+    biosignature: { zh: '尚无已确认的生命特征', en: 'No confirmed biosignature' },
+  };
 
   const rng = createRng(seedHi ^ 0x5b105f37, seedLo ^ (timeSliceIndex * 0x9e3779b9), 0x71fe);
   const solventRoll = randFloat(rng);
@@ -246,7 +244,6 @@ export function generateBiosphere(params: {
 
   // ---- DYSON SWARM STARS & PENROSE BLACK HOLES (L6 Transcendent Megastructures!) ----
   if (solvent === 'stellar_megastructure') {
-    if (isReal) return STERILE_BIOSPHERE; // Real catalog stars/BHs stay scientifically authentic
     const dysonRoll = randFloat(rng);
     const eligibleStar =
       category === 'star' &&
@@ -282,24 +279,6 @@ export function generateBiosphere(params: {
       biolumColor: [0.32, 0.94, 1.0],
       hasCityLights: false,
     };
-  }
-
-  // Iconic real exoplanets
-  if (isReal && realCatalogId !== undefined) {
-    const exoCandidateMap: Record<
-      number,
-      { solvent: Exclude<SolventType, 'none'>; bio: BiochemistryType; comp: Exclude<LifeComplexity, 'none' | 'transcendent'> }
-    > = {
-      9: { solvent: 'liquid_water', bio: 'carbon_water', comp: 'macroscopic' },
-      10: { solvent: 'liquid_water', bio: 'carbon_water', comp: 'multicellular' },
-      30: { solvent: 'supercritical_ocean', bio: 'carbon_water', comp: 'unicellular' }, // K2-18b Hycean supercritical ocean!
-      31: { solvent: 'liquid_water', bio: 'carbon_water', comp: 'unicellular' },
-    };
-    const cand = exoCandidateMap[realCatalogId];
-    if (!cand) {
-      return STERILE_BIOSPHERE;
-    }
-    return buildBiosphereFromChoice(rng, cand.solvent, cand.bio, cand.comp);
   }
 
   // Generous base life chances across water, non-water & supercritical ocean worlds!

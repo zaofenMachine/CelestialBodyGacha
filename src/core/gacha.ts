@@ -79,8 +79,8 @@ export const PACK_CATALOG: Record<PackId, PackDefinition> = {
     ['真实星表典藏包', 'Real Cosmos Archive'],
     ['实测天体星表', 'Real Astronomy Catalog'],
     [
-      '每张必出人类真实观测到的宇宙天体（太阳系行星卫星与系外名星全收录）。',
-      'Every card is guaranteed to be a real observed celestial body from our Solar System and beyond.',
+      '每张来自天文名录，包含太阳系天体、系外名星，以及单独标记的候选伴体。',
+      'Every card comes from the astronomy archive, including Solar System bodies, stellar landmarks and explicitly marked candidates.',
     ],
     { realOnly: true },
   ),

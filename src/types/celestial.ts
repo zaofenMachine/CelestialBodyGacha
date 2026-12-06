@@ -122,6 +122,7 @@ export interface TimeSliceInfo {
 }
 
 export type SurvivalTier =
+  | 'undetermined'
   | 'instant_vaporize'
   | 'seconds'
   | 'minutes'
@@ -130,7 +131,7 @@ export type SurvivalTier =
   | 'paradise';
 
 export interface SurvivalAssessment {
-  durationSeconds: number;
+  durationSeconds: number | null;
   durationText: LocalizedText;
   tier: SurvivalTier;
   causeTag: LocalizedText;
@@ -237,6 +238,7 @@ export interface ChemicalComponent {
 }
 
 export interface AtmosphereDetail {
+  pressureReference?: 'cloud_layer' | 'unmeasured' | 'not_applicable';
   hasAtmosphere: boolean;
   pressureAtm: number;
   scaleHeightKm: number;
@@ -245,6 +247,7 @@ export interface AtmosphereDetail {
 }
 
 export interface OceanDetail {
+  evidence?: 'unconfirmed' | 'model';
   hasOcean: boolean;
   isSubsurface: boolean;
   avgDepthKm: number;
@@ -269,7 +272,7 @@ export interface OrbitalDetail {
 }
 
 export interface CompanionSystem {
-  kind: 'stellar_system' | 'planetary_system' | 'satellite' | 'solitary';
+  kind: 'stellar_system' | 'planetary_system' | 'satellite' | 'solitary' | 'unknown';
   planetCount?: number;
   habitableZonePlanets?: number;
   moonCount?: number;
@@ -282,6 +285,8 @@ export type SpecialShape = 'none' | 'death_star' | 'halo_ring';
 
 export interface VisualParams {
   shaderType: CelestialCategory;
+  surfaceMaterial?: 'regolith' | 'haze';
+  ringOpticalDepth?: number;
   specialShape?: SpecialShape;
   primaryColor: [number, number, number]; // 0..1 RGB
   secondaryColor: [number, number, number];
@@ -342,6 +347,9 @@ export interface CelestialBody {
   seedLo: number; // uint32
   isReal: boolean;
   realCatalogId?: number;
+  catalogCandidate?: boolean;
+  catalogClass?: LocalizedText;
+  parameterNotes?: LocalizedText;
   isFictional?: boolean;
   fictionalCatalogId?: number;
   fictionalWork?: LocalizedText;

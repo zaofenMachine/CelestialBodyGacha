@@ -11,6 +11,8 @@ import { EARTH_MASS, SOLAR_MASS, SOLAR_RADIUS_KM, SUBTYPE_MAP, tx } from './taxo
 
 export interface RealCatalogEntry {
   catalogId: number;
+  candidate?: boolean;
+  catalogClass?: LocalizedText;
   name: LocalizedText;
   designation: string;
   category: CelestialCategory;
@@ -59,7 +61,7 @@ type CatalogPhysics = Pick<
 type Extra = Partial<
   Pick<
     RealCatalogEntry,
-    'visualOverrides' | 'specialAnomalies' | 'omitLongevityInScore' | 'peakPowerWatts' | 'shockPressureGPa'
+    'visualOverrides' | 'specialAnomalies' | 'candidate' | 'catalogClass' | 'omitLongevityInScore' | 'peakPowerWatts' | 'shockPressureGPa'
   >
 >;
 const AU_LY = 1 / 63241.077;
@@ -485,7 +487,7 @@ export const REAL_CATALOG: readonly RealCatalogEntry[] = [
     solar(1.89813e27, 69911, 165, 9.925, 0.000428, 1, 0.12, 5.2, 10, 124.4),
     '大红斑是一座持续数百年的反气旋。稀薄的环由卫星附近的尘埃补给。',
     'Its Great Red Spot is a centuries-old anticyclone. Dust from small moons replenishes its faint rings.',
-    { visualOverrides: { hasRings: true, ringDensity: 0.045, stormSpotIntensity: 0.96 } },
+    { visualOverrides: { hasRings: true, ringDensity: 0.045, ringOpticalDepth: 0.004, stormSpotIntensity: 0.96 } },
   ),
   entry(
     14,
@@ -524,7 +526,7 @@ export const REAL_CATALOG: readonly RealCatalogEntry[] = [
     solar(1.3452e23, 2574.7, 94, 382.68, 0, 1.45, 0.25, 9.58),
     '河流穿过有机雾霾下的地表，注入液态甲烷和乙烷的湖泊。',
     'Rivers beneath an organic haze feed lakes of liquid methane and ethane.',
-    { visualOverrides: { atmosphereColor: [0.93, 0.55, 0.24], atmosphereIntensity: 1.1 } },
+    { visualOverrides: { surfaceMaterial: 'haze', primaryColor: [0.79, 0.55, 0.29], atmosphereColor: [0.93, 0.55, 0.24], atmosphereIntensity: 1.1 } },
   ),
   entry(
     17,
@@ -641,7 +643,7 @@ export const REAL_CATALOG: readonly RealCatalogEntry[] = [
     },
     '2007 年一次复杂食事件激发了巨大环系模型；伴体本身尚未确认。',
     'A complex eclipse in 2007 inspired the giant-ring model. The companion itself remains unconfirmed.',
-    { specialAnomalies: [ring], visualOverrides: { hasRings: true, ringOuter: 3.1, ringDensity: 0.88 } },
+    { candidate: true, specialAnomalies: [ring], visualOverrides: { hasRings: true, ringOuter: 3.1, ringDensity: 0.88 } },
   ),
   entry(
     26,
@@ -824,7 +826,7 @@ export const REAL_CATALOG: readonly RealCatalogEntry[] = [
     solar(1.303e22, 1188.3, 44, 153.29, 0, 1e-5, 0.075, 39.5),
     '斯普特尼克平原的氮冰缓慢对流。那颗著名的心仍在更新自己的表面。',
     'Nitrogen ice convects on Sputnik Planitia. The familiar heart is still renewing its surface.',
-    { specialAnomalies: [demoted] },
+    { catalogClass: tx('柯伊伯带矮行星', 'Kuiper belt dwarf planet'), specialAnomalies: [demoted], visualOverrides: { shaderType: 'terrestrial', biomeStyle: 'ice', deformAmount: 0, iceLevel: 1 } },
   ),
   entry(
     39,
@@ -873,6 +875,7 @@ export const REAL_CATALOG: readonly RealCatalogEntry[] = [
     solar(9.384e20, 469.7, 167, 9.074, 0, 0, 0.13, 2.77),
     '奥卡托坑中的明亮盐斑标出了盐水曾经抵达地表的位置。',
     'Bright salts in Occator crater trace where brines reached the surface.',
+    { catalogClass: tx('小行星带矮行星', 'Main-belt dwarf planet'), visualOverrides: { surfaceMaterial: 'regolith', biomeStyle: 'barren', iceLevel: 0, primaryColor: [0.40, 0.39, 0.38] } },
   ),
   entry(
     43,
@@ -934,7 +937,7 @@ export const REAL_CATALOG: readonly RealCatalogEntry[] = [
     solar(8.681e25, 25362, 76, 17.24, 0.000023, 1, 0.19, 19.2, 10, 59.1),
     '转轴几乎躺在轨道平面里，微弱的暗环也跟着侧倾。',
     'Its axis nearly lies in its orbital plane. The dark rings share that tilt.',
-    { visualOverrides: { axialTilt: 1.706, hasRings: true, ringDensity: 0.13 } },
+    { visualOverrides: { axialTilt: 1.706, hasRings: true, ringDensity: 0.13, ringOpticalDepth: 0.09 } },
   ),
   entry(
     48,
@@ -950,6 +953,7 @@ export const REAL_CATALOG: readonly RealCatalogEntry[] = [
     {
       visualOverrides: {
         hasRings: true,
+        ringOpticalDepth: 0.018,
         ringDensity: 0.05,
         primaryColor: [0.35, 0.61, 0.77],
         secondaryColor: [0.27, 0.49, 0.7],

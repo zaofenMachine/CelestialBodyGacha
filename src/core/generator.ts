@@ -735,7 +735,7 @@ export function generateBodyFromIdentity(params: BodyIdentity & { customName?: s
     seedHi: hi,
     seedLo: lo,
     isReal,
-    ...(real ? { realCatalogId: lo, lore: { ...real.lore } } : {}),
+    ...(real ? { realCatalogId: lo, catalogCandidate: real.candidate, catalogClass: real.catalogClass, parameterNotes: real.parameterNotes, lore: { ...real.lore } } : {}),
     ...(fictional ? {
       isFictional: true, fictionalCatalogId: lo, fictionalWork: { ...fictional.workTitle },
       fictionalMedium: { ...fictional.mediumTag }, lore: { ...fictional.lore },

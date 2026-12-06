@@ -228,8 +228,8 @@ export const Collection: React.FC = () => {
           </h2>
           <p className="text-xs text-slate-400 mt-1">
             {lang === 'zh'
-              ? `真实天体 ${archiveCounts.real} / ${REAL_CATALOG.length} · 虚构星界 ${archiveCounts.fictional} / ${FICTIONAL_CATALOG.length}`
-              : `Real ${archiveCounts.real} / ${REAL_CATALOG.length} · Fictional ${archiveCounts.fictional} / ${FICTIONAL_CATALOG.length}`}
+              ? `天文名录 ${archiveCounts.real} / ${REAL_CATALOG.length} · 虚构星界 ${archiveCounts.fictional} / ${FICTIONAL_CATALOG.length}`
+              : `Catalog ${archiveCounts.real} / ${REAL_CATALOG.length} · Fictional ${archiveCounts.fictional} / ${FICTIONAL_CATALOG.length}`}
           </p>
         </div>
 
@@ -517,7 +517,7 @@ export const Collection: React.FC = () => {
             }`}
           >
             <Star className="w-3.5 h-3.5" />
-            {pickText(UI_STRINGS.realBadge, lang)}
+            {lang === 'zh' ? '天文名录' : 'Catalog'}
           </button>
 
           <button type="button" aria-pressed={archive === 'fictional'}
@@ -709,8 +709,8 @@ function CollectionTile({ rec, lang }: { rec: CompactCardRecord; lang: Language 
               </span>
             )}
             {body.isReal && (
-              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-400/90 text-slate-950">
-                ★
+              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-400/90 text-slate-950" title={pickText(body.catalogCandidate ? UI_STRINGS.candidateBadge : UI_STRINGS.realBadge, lang)}>
+                {body.catalogCandidate ? '☆' : '★'}
               </span>
             )}
             {body.isFictional && <span className="fictional-badge" title={lang === 'zh' ? '虚构星界' : 'Fictional'}>✦</span>}

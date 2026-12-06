@@ -80,6 +80,7 @@ interface UniformLocations {
   uRingInner: WebGLUniformLocation | null;
   uRingOuter: WebGLUniformLocation | null;
   uRingDensity: WebGLUniformLocation | null;
+  uRingOpticalDepth: WebGLUniformLocation | null;
   uRingStyle: WebGLUniformLocation | null;
   uCloudCover: WebGLUniformLocation | null;
   uOceanLevel: WebGLUniformLocation | null;
@@ -118,6 +119,7 @@ interface UniformLocations {
   uNightTex: WebGLUniformLocation | null;
   uAuxTex: WebGLUniformLocation | null;
   uHasSurfaceTex: WebGLUniformLocation | null;
+  uSurfaceMaterial: WebGLUniformLocation | null;
   uHasNightTex: WebGLUniformLocation | null;
   uHasAuxTex: WebGLUniformLocation | null;
 }
@@ -220,6 +222,7 @@ export class CelestialRenderer {
       uRingInner: u('uRingInner'),
       uRingOuter: u('uRingOuter'),
       uRingDensity: u('uRingDensity'),
+      uRingOpticalDepth: u('uRingOpticalDepth'),
       uRingStyle: u('uRingStyle'),
       uCloudCover: u('uCloudCover'),
       uOceanLevel: u('uOceanLevel'),
@@ -258,6 +261,7 @@ export class CelestialRenderer {
       uNightTex: u('uNightTex'),
       uAuxTex: u('uAuxTex'),
       uHasSurfaceTex: u('uHasSurfaceTex'),
+      uSurfaceMaterial: u('uSurfaceMaterial'),
       uHasNightTex: u('uHasNightTex'),
       uHasAuxTex: u('uHasAuxTex'),
     };
@@ -351,9 +355,11 @@ export class CelestialRenderer {
 
   async prepare(frame: RenderFrame) {
     const v = frame.visual;
-    const [surface, night, aux] = await Promise.all([
+    const mappedSphere = v.shaderType === 'gas_giant' ||
+      (v.shaderType === 'terrestrial' && (!v.specialShape || v.specialShape === 'none'));
+    const [surface, night, aux] = mappedSphere ? await Promise.all([
       this.textureFor(v.surfaceTextureKey), this.textureFor(v.nightTextureKey), this.textureFor(v.auxTextureKey),
-    ]);
+    ]) : [null, null, null];
     const state = await this.programFor(v, frame.quality, !!surface);
     const complete = (!v.surfaceTextureKey || !!surface) && (!v.nightTextureKey || !!night) && (!v.auxTextureKey || !!aux);
     return { ...state, surface, night, aux, complete };
@@ -391,6 +397,8 @@ export class CelestialRenderer {
     gl.uniform1f(l.uRingInner, v.ringInner);
     gl.uniform1f(l.uRingOuter, v.ringOuter);
     gl.uniform1f(l.uRingDensity, v.ringDensity);
+    gl.uniform1f(l.uRingOpticalDepth, v.ringOpticalDepth ?? -1);
+    gl.uniform1i(l.uSurfaceMaterial, v.surfaceMaterial === 'regolith' ? 1 : v.surfaceMaterial === 'haze' ? 2 : 0);
     gl.uniform1i(l.uRingStyle, RING_STYLE_TO_INT[v.ringStyle ?? 'delicate_uranus'] ?? 0);
 
     gl.uniform1f(l.uCloudCover, v.cloudCover);
