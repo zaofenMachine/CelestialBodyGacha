@@ -239,6 +239,7 @@ export const Collection: React.FC = () => {
           <button
             type="button"
             aria-expanded={showDataPanel}
+            aria-label={lang === 'zh' ? '档案与数据' : 'Player Data'}
             onClick={() => {
               audioSynth.playHoverTick();
               setShowDataPanel((v) => !v);

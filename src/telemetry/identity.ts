@@ -1,9 +1,10 @@
+import { version } from '../../package.json';
 import type { DeviceClass, VisitorIdentity } from './types';
 
 export const VISITOR_STORAGE_KEY = 'one_in_10e24_visitor_v1';
 export const SESSION_STORAGE_KEY = 'one_in_10e24_session_v1';
 export const APP_VERSION: string =
-  (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_APP_VERSION?.trim() || '1.0.0';
+  (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_APP_VERSION?.trim() || version;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 

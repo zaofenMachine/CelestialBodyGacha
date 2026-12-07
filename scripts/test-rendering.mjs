@@ -346,7 +346,8 @@ try {
   await button('档案与数据').click();
   const dataPanel = stage.getByRole('region', { name: '玩家档案与本地数据' });
   await dataPanel.waitFor();
-  await dataPanel.getByText(/纯本地模式/).waitFor();
+  const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  await dataPanel.getByText('v' + (process.env.VITE_APP_VERSION?.trim() || version) + ' · 纯本地模式', { exact: true }).waitFor();
   const uuidText = await dataPanel.locator('code').textContent();
   assert.match(uuidText || '', /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   await dataPanel.getByRole('button', { name: '非常期待', exact: true }).click();
