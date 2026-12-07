@@ -89,12 +89,16 @@ async function checkHostUI(server, browser) {
     const actual = await element.evaluate(el => {
       const r = el.getBoundingClientRect();
       const f = window.heyboxFixture.capture;
+      const img = el.querySelector('img');
+      if (!img?.complete || !img.naturalWidth || el.querySelector('canvas')) {
+        throw new Error('Expected a decoded PNG as the only card surface');
+      }
       return { x:r.x, y:r.y, right:r.right, bottom:r.bottom, pad:parseFloat(getComputedStyle(el).paddingBottom),
-        theme:f.watermarkTheme, album:f.saveToAlbum, pixels:el.querySelector('canvas').toDataURL() };
+        theme:f.watermarkTheme, album:f.saveToAlbum, pixels:img.src };
     });
     assert.ok(actual.x >= 0 && actual.y >= 0 && actual.right <= width && actual.bottom <= height);
     assert.ok(actual.pad >= 57); assert.equal(actual.theme, 'dark'); assert.equal(actual.album, true);
-    assert.ok(actual.pixels === original, 'captured canvas must contain the complete specimen');
+    assert.ok(actual.pixels === original, 'captured PNG must contain the complete specimen');
     const png = await element.asElement().screenshot({ scale: 'css' });
     assert.ok(png.readUInt32BE(16) > 0 && png.readUInt32BE(20) > actual.pad);
     await page.evaluate(() => { const f=window.heyboxFixture; f.capture=undefined; f.finishCapture(); });
@@ -177,6 +181,7 @@ try {
   // The separate official production bundle above retains its SDK and access restrictions.
   const fixture = await createServer({
     configFile:false, plugins:[react(),tailwindcss()], server:{host:'127.0.0.1',port:0,hmr:false},
+    cacheDir:resolve('node_modules/.vite-heybox-fixture'),
     resolve:{alias:[
       {find:'@game-platform',replacement:resolve('src/platform/heybox')},
       {find:/^@heybox\/hb-sdk$/,replacement:resolve('scripts/fixtures/heybox-sdk.mjs')},
