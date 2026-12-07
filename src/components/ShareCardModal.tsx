@@ -1,3 +1,4 @@
+import { displayScore } from '../core/scoring';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, Share2, X } from 'lucide-react';
 import { encodeShareCode } from '../core/shareCode';
@@ -96,7 +97,7 @@ export const ShareCardModal: React.FC = () => {
     ctx.fillStyle = rColor;
     ctx.font = 'bold 28px "JetBrains Mono", monospace';
     ctx.textAlign = 'right';
-    ctx.fillText(`${shareTarget.rarity} · ${Math.round(shareTarget.score)}`, W - 52, 78);
+    ctx.fillText(`${shareTarget.rarity} · ${displayScore(shareTarget.score)}`, W - 52, 78);
     ctx.textAlign = 'left';
 
     // Render with the panel's aspect ratio so the camera preserves the body's shape.
@@ -246,7 +247,7 @@ export const ShareCardModal: React.FC = () => {
 
   const handleHeyboxShare = async () => {
     const ok = await shareCardToHeybox({
-      title: `${pickText(shareTarget.name, lang)} · ${shareTarget.rarity} (${Math.round(shareTarget.score)}分)`,
+      title: `${pickText(shareTarget.name, lang)} · ${shareTarget.rarity} (${displayScore(shareTarget.score)}分)`,
       desc: `${pickText(SUBTYPE_MAP[shareTarget.subtype].name, lang)} · ${formatCosmicRank(shareTarget.combinedRank, lang)}`,
       shareCode,
     });

@@ -98,6 +98,14 @@ export function renderCelestial2D(
 
   if (v.shaderType === 'black_hole') {
     const bhR = radius * 0.62;
+    if (v.accretionIntensity <= 0) {
+      ctx.fillStyle = '#000';
+      ctx.beginPath();
+      ctx.arc(cx, cy, bhR, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
     // Gravitational lensed outer halo
     const halo = ctx.createRadialGradient(cx, cy, bhR * 0.9, cx, cy, bhR * 2.6);
     halo.addColorStop(0, 'rgba(255, 240, 200, 0.9)');
@@ -388,17 +396,18 @@ export function renderCelestial2D(
     if (!v.hasRings) return;
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.rotate(v.axialTilt * 0.7);
-    ctx.scale(1, 0.32);
+    ctx.rotate(v.axialTilt);
+    ctx.scale(1, Math.max(0.03, Math.abs(Math.sin(0.32 + v.ringTilt))));
     const startA = frontHalf ? 0 : Math.PI;
     const endA = frontHalf ? Math.PI : Math.PI * 2;
+    const bandWidth = radius * (v.ringOuter - v.ringInner) / 4;
     for (let band = 0; band < 4; band++) {
-      const rr = radius * (1.35 + band * 0.21);
+      const rr = radius * v.ringInner + (band + 0.5) * bandWidth;
       ctx.strokeStyle = rgbStr(
         band % 2 === 0 ? v.accentColor : v.secondaryColor,
         (v.ringOpticalDepth ?? (0.28 + v.ringDensity * 0.42)) * (frontHalf ? 1 : 0.72),
       );
-      ctx.lineWidth = radius * 0.14;
+      ctx.lineWidth = bandWidth * 0.75;
       ctx.beginPath();
       ctx.arc(0, 0, rr, startA, endA);
       ctx.stroke();
@@ -497,6 +506,10 @@ export function renderCelestial2D(
     }
     ctx.restore();
   } else if (v.shaderType === 'gas_giant') {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(v.axialTilt);
+    ctx.translate(-cx, -cy);
     // Zonal bands
     for (let b = 0; b < 9; b++) {
       const y = cy - radius + (b / 9) * radius * 2;
@@ -510,7 +523,12 @@ export function renderCelestial2D(
       ctx.ellipse(cx + radius * 0.22, cy + radius * 0.2, radius * 0.22, radius * 0.12, -0.1, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
   } else {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(v.axialTilt);
+    ctx.translate(-cx, -cy);
     // Continents / lava veins / cloud swirls
     for (let i = 0; i < 10; i++) {
       const px = cx + (hash2d(starSeed + i, 1.4) - 0.5) * radius * 1.5;
@@ -535,6 +553,7 @@ export function renderCelestial2D(
         ctx.fill();
       }
     }
+    ctx.restore();
   }
 
   // Crisp day-night terminator shadow
@@ -567,11 +586,15 @@ export function renderCelestial2D(
 
   // Polar aurora ribbon in 2D fallback
   if ((v.auroraIntensity ?? 0) > 0.15) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(v.axialTilt);
     ctx.strokeStyle = rgbStr(v.auroraColor ?? [0.2, 0.95, 0.65], 0.55);
     ctx.lineWidth = Math.max(1.5, radius * 0.05);
     ctx.beginPath();
-    ctx.ellipse(cx, cy - radius * 0.78, radius * 0.36, radius * 0.1, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, -radius * 0.78, radius * 0.36, radius * 0.1, 0, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.restore();
   }
 
   // Inner atmospheric Fresnel rim

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { preview, runnerImport } from 'vite';
 import { launchChromium } from './chromium.mjs';
 import { checkHRDiagram } from './test-hr-diagram.mjs';
+import { checkPlanetOrientation } from './test-planet-orientation.mjs';
 
 const server = await preview({ configFile: false, build: { outDir: 'dist-web' }, preview: { host: '127.0.0.1', port: 0 } });
 const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
@@ -523,6 +524,7 @@ try {
   await verifyMegastructures(fallback);
   await fallback.close();
   await checkHRDiagram(browser, origin, observeErrors);
+  await checkPlanetOrientation(browser, origin);
   assert.deepEqual(errors, []);
   console.log('Verified Talos and Sanctuary Ringworld through production share import and WebGL2 with no external asset requests.');
   console.log('Verified DS-1 and Installation 04 through share import, WebGL2 and forced Canvas 2D, with zero GL or console errors.');

@@ -371,10 +371,12 @@ float diverseRingDensity(float dist, float rIn, float rOut, float angle, float s
   return clamp(dens * (0.75 + 0.5 * ringlets), 0.0, 1.0);
 }
 
-// Ring lies neatly in the planet's equatorial plane (y = 0) so orbiting over poles views it face-on!
+// The ring inclination is relative to the axial frame used for the planet.
+vec3 ringNormal() { return vec3(0.0, cos(uRingTilt), sin(uRingTilt)); }
+float ringLongitude(vec3 p, vec3 normal) { return atan(dot(p, vec3(0.0, -normal.z, normal.y)), p.x); }
 float ringShadowOnSurface(vec3 hit, vec3 lightDir, float sphereR) {
   if (uHasRings < 0.5) return 1.0;
-  vec3 rn = vec3(0.0, 1.0, 0.0);
+  vec3 rn = ringNormal();
   float denom = dot(lightDir, rn);
   if (abs(denom) < 0.002) return 1.0;
   float t = -dot(hit, rn) / denom;
@@ -383,7 +385,7 @@ float ringShadowOnSurface(vec3 hit, vec3 lightDir, float sphereR) {
   float dist = length(rHit);
   float rIn = sphereR * max(1.12, uRingInner);
   float rOut = sphereR * max(rIn / sphereR + 0.08, uRingOuter);
-  float ang = atan(rHit.z, rHit.x);
+  float ang = ringLongitude(rHit, rn);
   float dens = diverseRingDensity(dist, rIn, rOut, ang, uSeed);
   float optical = dens * (uRingOpticalDepth >= 0.0 ? uRingOpticalDepth : 0.35 + uRingDensity * 1.05);
   return exp(-optical / max(0.16, abs(denom)));
@@ -392,7 +394,7 @@ float ringShadowOnSurface(vec3 hit, vec3 lightDir, float sphereR) {
 vec4 samplePlanetaryRing(vec3 ro, vec3 rd, vec3 lightDir, float sphereR, out float tRing) {
   tRing = -1.0;
   if (uHasRings < 0.5) return vec4(0.0);
-  vec3 n = vec3(0.0, 1.0, 0.0);
+  vec3 n = ringNormal();
   float denom = dot(rd, n);
   if (abs(denom) < 0.0005) return vec4(0.0);
   float t = -dot(ro, n) / denom;
@@ -405,7 +407,7 @@ vec4 samplePlanetaryRing(vec3 ro, vec3 rd, vec3 lightDir, float sphereR, out flo
   if (dist < rIn || dist > rOut) return vec4(0.0);
 
   tRing = t;
-  float ang = atan(hit.z, hit.x);
+  float ang = ringLongitude(hit, n);
   float dens = diverseRingDensity(dist, rIn, rOut, ang, uSeed);
   if (dens < 0.003) return vec4(0.0);
 
@@ -1546,6 +1548,10 @@ vec3 renderBlackHole(vec3 ro, vec2 uv, vec3 rd, vec3 bg) {
     col = compositeDysonSwarm(ro, rd, col, 0.78, vec3(0.45, 0.85, 1.0), bhSplitT, false);
   }
 
+  if (uAccretion <= 0.0) {
+    vec3 shadowed = col * smoothstep(rs * 0.97, rs * 1.02, r);
+    return uDysonSwarm > 0.05 ? compositeDysonSwarm(ro, rd, shadowed, 0.78, vec3(0.45, 0.85, 1.0), bhSplitT, true) : shadowed;
+  }
   float swirlSpeed = uTime * 1.15;
   vec3 diskAccum = vec3(0.0);
 
@@ -1630,6 +1636,20 @@ void main() {
   // World-space fixed sun so orbiting horizontally reveals both sunny day side AND night city lights,
   // while polar views illuminate the polar caps cleanly!
   vec3 lightDir = normalize(vec3(-0.76, 0.36, 0.54));
+  // Transform camera and sun together: terrain, clouds, rings and shadows share the same frame.
+#if BODY != BLACK_HOLE
+  if (uType != BLACK_HOLE && uSpecialShape == 0) {
+    mat2 toEquator = rot2(-uAxialTilt);
+    ro.xy = toEquator * ro.xy;
+    rd.xy = toEquator * rd.xy;
+    lightDir.xy = toEquator * lightDir.xy;
+    if (uType == COMPACT) {
+      vec3 pole = vec3(sin(uAxialTilt), cos(uAxialTilt), 0.0);
+      vec2 projectedPole = vec2(dot(pole, camRight), dot(pole, camUp));
+      if (dot(projectedPole, projectedPole) > 1e-8) uv = rot2(-atan(projectedPole.x, projectedPole.y)) * uv;
+    }
+  }
+#endif
   vec3 col = bg;
 
 #if BODY == -1

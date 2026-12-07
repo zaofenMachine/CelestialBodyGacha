@@ -20,6 +20,7 @@ import { crc16Ccitt, decodeShareCode, encodeShareCode, type BodyIdentity } from 
 import { computeCelestialScore, rankToScore, scoreToRarity } from '../scoring';
 import { calculateSurvival } from '../survival';
 import { effectiveSolvent } from '../biosphere';
+import { supportsSurfaceLiquid } from '../surfacePhase';
 import { generateCompanionSystem, generateOrbitalDetail } from '../planetaryData';
 import {
   blackbodyRgb,
@@ -108,8 +109,8 @@ describe('deterministic identity', () => {
     expect(stream(0, 0, 0).every((x) => x >= 0 && x < 1)).toBe(true);
   });
   it.each([
-    [0xfedcba98, 0x76543210, 8, 'FEDCBA9876543210', '8d295db7'],
-    [0, 0, 0, '0000000000000000', '9df77ca6'],
+    [0xfedcba98, 0x76543210, 8, 'FEDCBA9876543210', 'b9fe7053'],
+    [0, 0, 0, '0000000000000000', 'e335b1e3'],
   ] as const)('reproduces the same UTF-8 card bytes for %s/%s/%s', (hi, lo, i, hex, checksum) => {
     const a = generateBodyFromIdentity(procedural(hi, lo, i));
     generateNamingPackBody('另一次无关观测');
@@ -253,7 +254,7 @@ describe('fictional multiverse catalog', () => {
   });
 
   it.each([
-    [1, 20, '9080f9ed'], [21, 120, 'e125c56e'], [121, 158, 'd0312bc8'], [159, 200, 'b1688f7d'],
+    [1, 20, '852605ea'], [21, 120, 'c3bb9669'], [121, 158, 'd0312bc8'], [159, 200, 'b1688f7d'],
   ] as const)('preserves share codes and card fingerprints for IDs %i–%i across all epochs', (first, last, expected) => {
     const fingerprints: string[] = [];
     for (let id = first; id <= last; id++) {
@@ -273,7 +274,7 @@ describe('fictional multiverse catalog', () => {
       }).join('')));
     expect(cardFingerprints).toEqual([
       '3f564663', 'ece3bbf0', '10149ffb', 'c53f54db', 'e1c4e0e5', '10c2e173', '32296127', '864d9477',
-      '174142a0', 'cad8d516',
+      'f772e9b0', 'cad8d516',
     ]);
   });
 
@@ -328,13 +329,14 @@ describe('fictional multiverse catalog', () => {
       const keys = DIMENSION_KEYS.filter(k => k !== 'longevity' || !entry.omitLongevityInScore);
       const rawRank = Math.exp(keys.reduce((sum, key) => sum + Math.log(b.dimensions[key].rank), 0) / keys.length);
       const rawScore = rankToScore(rawRank);
-      if (rawScore >= 140) {
+      // Both sides of the SSR floor use the same progression until the natural score wins.
+      const guaranteed = 140 + 4.9 * rawScore / 140;
+      if (rawScore >= guaranteed) {
         expect(b.combinedRank / rawRank).toBeCloseTo(1, 9);
         expect(scoreToRarity(rawScore)).toBe(entry.targetRarity);
       } else {
         expect(b.rarity).toBe('SSR');
-        expect(b.score).toBeGreaterThanOrEqual(140);
-        expect(b.score).toBeLessThan(160);
+        expect(b.score).toBeCloseTo(guaranteed, 8);
       }
       expect(scoreToRarity(b.score)).toBe(entry.targetRarity);
       expect(b.score).toBe(rankToScore(b.combinedRank));
@@ -928,7 +930,8 @@ describe('orbital telemetry', () => {
       const au = orbit.orbitalDistanceAu!;
       expect(au).toBeGreaterThan(0);
       expect(orbit.distanceDisplay.en).toMatch(/ AU$/);
-      expect(278.3 * luminosity ** 0.25 / Math.sqrt(au)).toBeCloseTo(p.surfaceTempK, 7);
+      expect(278.3 * luminosity ** 0.25 / Math.sqrt(au)).toBeCloseTo(orbit.equilibriumTempK!, 7);
+      expect(orbit.equilibriumTempK!).toBeLessThanOrEqual(p.surfaceTempK * (1 + 1e-9));
       const [value, unit] = orbit.orbitalPeriodDisplay!.en.split(' ');
       const days = Math.sqrt(au ** 3 / mass) * 365.25;
       const expected = unit === 'hr' ? days * 24 : unit === 'yr' ? days / 365.25 : days;
@@ -1120,17 +1123,23 @@ describe('non-water oceans, supercritical fluid oceans, L6 transcendent civs & D
     expect(dysonStars).toBeGreaterThanOrEqual(3);
   });
 
-  it('guarantees ocean worlds always have oceans, never paints lava on ocean planets, and aligns survival with real atmosphere', () => {
+  it('distinguishes evaporated ocean worlds, avoids lava on seas, and aligns survival with the local atmosphere', () => {
     let oceanWorldsChecked = 0;
     let oceanPlanetsChecked = 0;
+    let evaporated = 0;
     let anoxicChecked = 0;
     let breathableChecked = 0;
 
-    for (let i = 0; i < 2000; i++) {
+    for (let i = 0; i < 4000; i++) {
       const b = generateBodyFromIdentity(procedural(i * 3 + 1, (i * 1664525 + 1013904223) >>> 0, i & 15));
       if (b.subtype === 'ocean_world') {
         oceanWorldsChecked++;
-        expect(b.oceanDetail.hasOcean).toBe(true);
+        if (!b.oceanDetail.hasOcean) {
+          evaporated++;
+          expect(b.physics.surfaceTempK).toBeGreaterThanOrEqual(273.16);
+          expect(supportsSurfaceLiquid('liquid_water', b.physics.surfaceTempK, b.physics.atmosphereAtm)).toBe(false);
+          expect(b.visual.oceanLevel).toBe(0);
+        }
       }
       if (b.category === 'terrestrial' && b.visual.oceanLevel > 0.08) {
         oceanPlanetsChecked++;
@@ -1170,6 +1179,7 @@ describe('non-water oceans, supercritical fluid oceans, L6 transcendent civs & D
         }
       }
     }
+    expect(evaporated).toBeGreaterThan(0);
     expect(oceanWorldsChecked).toBeGreaterThan(25);
     expect(oceanPlanetsChecked).toBeGreaterThan(100);
     expect(anoxicChecked).toBeGreaterThan(100);

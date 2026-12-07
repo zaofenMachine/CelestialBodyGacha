@@ -1,3 +1,4 @@
+import { displayScore } from '../core/scoring';
 import { useGameStore } from '../store/gameStore';
 import React, { useRef, useState } from 'react';
 import {
@@ -103,6 +104,8 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
   const bio = body.biosphere;
   const compMeta = LIFE_COMPLEXITY_LABELS[bio.complexity];
   const solvMeta = SOLVENT_LABELS[bio.solvent];
+  const solventFormula = bio.solvent === 'supercritical_ocean' && !body.isFictional && !body.isReal
+    ? body.oceanDetail.composition[0]?.formula ?? solvMeta.formula : solvMeta.formula;
   const chemMeta = BIOCHEMISTRY_LABELS[bio.biochemistry];
   const rarityMeta = RARITY_COLORS[body.rarity];
 
@@ -367,7 +370,7 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                   className="font-mono-sci text-2xl font-extrabold leading-none"
                   style={{ color: rarityMeta.hex }}
                 >
-                  {Math.round(body.score)}
+                  {displayScore(body.score)}
                 </div>
                 <div className="font-mono-sci text-[10px] text-slate-400 mt-0.5">
                   {formatCosmicRank(body.combinedRank, lang)}
@@ -380,7 +383,8 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
               <div className="grid grid-cols-3 gap-1.5 text-center mb-2">
                 <div>
                   <div className="text-[10px] text-slate-400">
-                    {lang === 'zh' ? '观测年龄' : 'Observed Age'}
+                    {body.timeSlice.futureProjection
+                      ? (lang === 'zh' ? '未来推演年龄' : 'Projected future age') : (lang === 'zh' ? '观测年龄' : 'Observed Age')}
                   </div>
                   <div className="font-mono-sci text-xs font-semibold text-slate-100">
                     {formatTimeGyrCN(activePhysics.ageGyr, lang)}
@@ -479,7 +483,7 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
               {/* Solvent + Biochemistry + Kardashev + Dyson Capture pills */}
               {bio.hasLife && <div className="flex flex-wrap gap-1.5 text-[10px]">
                 <span className="px-2 py-0.5 rounded-md bg-slate-950/75 border border-white/12 text-sky-200 font-medium">
-                  {pickText(solvMeta.name, lang)} ({solvMeta.formula})
+                  {pickText(solvMeta.name, lang)} ({solventFormula})
                 </span>
                 <span className="px-2 py-0.5 rounded-md bg-slate-950/75 border border-white/12 text-emerald-200 font-medium">
                   {pickText(chemMeta.name, lang)}
@@ -504,7 +508,7 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                 )}
                 {bio.civStatus === 'extinct_relic' && (
                   <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/40 text-amber-200">
-                    {lang === 'zh' ? '沉寂遗迹' : 'Silent Relic'}
+                    {lang === 'zh' ? '沉寂遗迹 · 历史最高 L5' : 'Silent relic · historical L5'}
                   </span>
                 )}
               </div>}
@@ -568,14 +572,16 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
               {[
                 [lang === 'zh' ? '质量' : 'Mass', formatMass(activePhysics.massKg, activePhysics.massEarth, activePhysics.massSolar, lang)],
                 [lang === 'zh' ? '半径' : 'Radius', formatRadius(activePhysics.radiusKm, lang)],
-                [lang === 'zh' ? '表面温度' : 'Temperature', formatTemp(activePhysics.surfaceTempK), 'ESI ' + activePhysics.esi.toFixed(2)],
+                [body.category === 'black_hole' ? (lang === 'zh' ? '吸积流温度' : 'Accretion-flow temperature') : (lang === 'zh' ? '表面温度' : 'Temperature'),
+                  body.category === 'black_hole' && body.visual.accretionIntensity === 0 ? (lang === 'zh' ? '盘已熄灭' : 'Disk inactive') : formatTemp(activePhysics.surfaceTempK), 'ESI ' + activePhysics.esi.toFixed(2)],
                 [pickText(orbital.distanceLabel, lang), pickText(orbital.distanceDisplay, lang),
-                  [orbital.orbitalPeriodDisplay && pickText(orbital.orbitalPeriodDisplay, lang), pickText(orbital.zoneTag, lang)].filter(Boolean).join(' · ')],
+                  [orbital.equilibriumTempK !== undefined && (lang === 'zh' ? '辐照平衡 ' : 'Irradiation ') + Math.round(orbital.equilibriumTempK) + ' K',
+                    orbital.orbitalPeriodDisplay && pickText(orbital.orbitalPeriodDisplay, lang), pickText(orbital.zoneTag, lang)].filter(Boolean).join(' · ')],
                 [lang === 'zh' ? '密度 / 重力' : 'Density / Gravity', formatDensity(activePhysics.densityGcm3),
                   activePhysics.surfaceGravityG.toLocaleString(lang, { maximumSignificantDigits: 3 }) + ' g'],
                 [lang === 'zh' ? '逃逸速度' : 'Escape velocity',
                   orbital.escapeVelocityKmS.toLocaleString(lang, { maximumSignificantDigits: 4 }) + ' km/s'],
-                [lang === 'zh' ? '自转 / 轴倾角' : 'Spin / Axial tilt', formatSpinPeriod(activePhysics.rotationPeriodHours, lang),
+                [body.category === 'black_hole' ? (lang === 'zh' ? '内盘轨道周期 / 轴向' : 'ISCO period / axis') : (lang === 'zh' ? '自转 / 轴倾角' : 'Spin / Axial tilt'), formatSpinPeriod(activePhysics.rotationPeriodHours, lang),
                   pickText(orbital.axialTiltDisplay, lang)],
                 [orbital.kind === 'stellar_hz' ? (lang === 'zh' ? '星系邻域' : 'Galactic neighborhood')
                   : (lang === 'zh' ? '母体系统' : 'Host system'), pickText(orbital.hostSummary, lang)],
@@ -648,6 +654,7 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                   <span className="font-mono-sci text-slate-400">
                     {' '}
                     · {lang === 'zh' ? '标高' : 'Scale H'} {body.atmosphereDetail.scaleHeightKm} km
+                    {!body.isReal && !body.isFictional && (lang === 'zh' ? '（等温估算）' : ' (isothermal estimate)')}
                   </span>
                 )}
               </p>
@@ -657,7 +664,7 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                     {body.atmosphereDetail.composition.map((c) => (
                       <div
                         key={c.formula}
-                        style={{ width: `${Math.max(2, c.percent)}%`, backgroundColor: c.color }}
+                        style={{ flex: c.percent, backgroundColor: c.color }}
                         title={`${c.formula} ${c.percent}%`}
                       />
                     ))}
@@ -738,7 +745,7 @@ export const CelestialCard: React.FC<CelestialCardProps> = ({
                     {body.oceanDetail.composition.map((c) => (
                       <div
                         key={c.formula}
-                        style={{ width: `${Math.max(2, c.percent)}%`, backgroundColor: c.color }}
+                        style={{ flex: c.percent, backgroundColor: c.color }}
                         title={`${c.formula} ${c.percent}%`}
                       />
                     ))}

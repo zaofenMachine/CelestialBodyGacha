@@ -15,7 +15,8 @@ import {
   SOLVENT_LABELS,
   TRANSCENDENT_L6_PLANETARY,
 } from '../data/biosphere';
-import { createRng, pickOne, randFloat, randRange } from './prng';
+import { createRng, pickOne, randFloat, randRange, type RandomSource } from './prng';
+import { resolveSurfaceHabitat } from './surfacePhase';
 
 export const STERILE_BIOSPHERE: BiosphereProfile = {
   hasLife: false,
@@ -43,7 +44,7 @@ export function effectiveSolvent(biosphere: BiosphereProfile, candidate: Solvent
  * applies to BOTH sterile and life-bearing worlds so players frequently see
  * non-water oceans (methane, ammonia, liquid CO2, liquid nitrogen) AND supercritical fluid oceans!
  */
-export function inferCandidateSolvent(
+function preferredHabitat(
   category: CelestialCategory,
   subtype: CelestialSubtypeId,
   p: PhysicsData,
@@ -68,7 +69,6 @@ export function inferCandidateSolvent(
     return p.radiusKm > 80 && roll01 < 0.24 ? 'radiosynthetic_vacuum' : 'none';
   }
 
-
   if (category === 'gas_giant') {
     if (subtype === 'sub_neptune') {
       // Hycean / Supercritical water-hydrogen ocean worlds!
@@ -84,7 +84,7 @@ export function inferCandidateSolvent(
   }
 
   // Terrestrial / Ocean / Ice / Desert / Lava / Eyeball / Diamond worlds:
-  // Enforce thermal/phase coherence so scorching (>650 K) worlds never carry cryogenic seas + lava simultaneously!
+  // These subtype weights supply the seed preference; surfacePhase checks it at the observed pressure and temperature.
   if (subtype === 'ocean_world') {
     if (p.surfaceTempK >= 420) return 'supercritical_ocean';
     if (p.surfaceTempK < 235) {
@@ -157,6 +157,14 @@ export function inferCandidateSolvent(
   return 'radiosynthetic_vacuum';
 }
 
+export function inferCandidateSolvent(
+  category: CelestialCategory, subtype: CelestialSubtypeId, physics: PhysicsData,
+  roll01: number, isReal = false, realCatalogId?: number,
+): SolventType {
+  const preferred = preferredHabitat(category, subtype, physics, roll01, isReal, realCatalogId);
+  return isReal ? preferred : resolveSurfaceHabitat(category, subtype, physics, preferred);
+}
+
 export function isSurfaceOceanSolvent(solvent: SolventType): boolean {
   return (
     solvent === 'liquid_water' ||
@@ -204,7 +212,7 @@ export function getRealCatalogBiosphere(realCatalogId: number): BiosphereProfile
 /**
  * Deterministic astrobiology + L6 Transcendent & Dyson Swarm synthesis.
  */
-export function generateBiosphere(params: {
+interface EnvironmentInputs {
   seedHi: number;
   seedLo: number;
   timeSliceIndex: number;
@@ -214,7 +222,14 @@ export function generateBiosphere(params: {
   isReal: boolean;
   realCatalogId?: number;
   hasCivilizationSparkAnomaly?: boolean;
-}): BiosphereProfile {
+  authoredBiosphere?: BiosphereProfile;
+}
+
+export function generateBiosphere(params: EnvironmentInputs): BiosphereProfile {
+  return generateEnvironment(params).biosphere;
+}
+
+export function generateEnvironment(params: EnvironmentInputs): { solvent: SolventType; biosphere: BiosphereProfile } {
   const {
     seedHi,
     seedLo,
@@ -227,17 +242,28 @@ export function generateBiosphere(params: {
     hasCivilizationSparkAnomaly = false,
   } = params;
 
-  if (isReal) return getRealCatalogBiosphere(realCatalogId ?? 0) ?? {
-    ...STERILE_BIOSPHERE,
-    archetypeName: { zh: '生命尚未确认', en: 'Life unconfirmed' },
-    ecologySummary: { zh: '目前没有经确认的地外生命观测记录。', en: 'Life beyond Earth has yet to be confirmed.' },
-    biosignature: { zh: '尚无已确认的生命特征', en: 'No confirmed biosignature' },
-  };
+  // Authored worlds keep their own reference chemistry. Procedural worlds resolve
+  // the observed epoch once and pass its habitat to every dossier consumer.
+  const epoch = params.authoredBiosphere || isReal ? 0 : timeSliceIndex;
+  const rng = createRng(seedHi ^ 0x5b105f37, seedLo ^ (epoch * 0x9e3779b9), 0x71fe);
+  const preferred = preferredHabitat(category, subtype, p, randFloat(rng), isReal, realCatalogId);
+  if (params.authoredBiosphere || isReal) {
+    const biosphere = params.authoredBiosphere ?? getRealCatalogBiosphere(realCatalogId ?? 0) ?? {
+      ...STERILE_BIOSPHERE,
+      archetypeName: { zh: '生命尚未确认', en: 'Life unconfirmed' },
+      ecologySummary: { zh: '目前没有经确认的地外生命观测记录。', en: 'Life beyond Earth has yet to be confirmed.' },
+      biosignature: { zh: '尚无已确认的生命特征', en: 'No confirmed biosignature' },
+    };
+    return { biosphere, solvent: effectiveSolvent(biosphere, preferred) };
+  }
+  const solvent = resolveSurfaceHabitat(category, subtype, p, preferred);
+  return { solvent, biosphere: rollBiosphere(rng, p, category, subtype, preferred, solvent, hasCivilizationSparkAnomaly) };
+}
 
-  const rng = createRng(seedHi ^ 0x5b105f37, seedLo ^ (timeSliceIndex * 0x9e3779b9), 0x71fe);
-  const solventRoll = randFloat(rng);
-  const solvent = inferCandidateSolvent(category, subtype, p, solventRoll, isReal, realCatalogId);
-
+function rollBiosphere(
+  rng: RandomSource, p: PhysicsData, category: CelestialCategory, subtype: CelestialSubtypeId,
+  preferred: SolventType, solvent: SolventType, hasCivilizationSparkAnomaly: boolean,
+): BiosphereProfile {
   if (solvent === 'none') {
     return STERILE_BIOSPHERE;
   }
@@ -283,7 +309,9 @@ export function generateBiosphere(params: {
 
   // Generous base life chances across water, non-water & supercritical ocean worlds!
   let baseLifeChance = 0.14;
-  switch (solvent) {
+  // Preserve the original seed's life/complexity rolls, including previously earned life-pack cards.
+  // The viable solvent selects the actual ecology template below.
+  switch (preferred) {
     case 'liquid_water':
       baseLifeChance = 0.62;
       break;
@@ -322,7 +350,7 @@ export function generateBiosphere(params: {
       break;
   }
 
-  if (p.ageGyr < 0.15 && solvent !== 'magma_silicate' && solvent !== 'supercritical_ocean') {
+  if (p.ageGyr < 0.15 && preferred !== 'magma_silicate' && preferred !== 'supercritical_ocean') {
     baseLifeChance *= 0.4;
   }
 
@@ -339,7 +367,7 @@ export function generateBiosphere(params: {
   }
 
   const liquidBonus =
-    isSurfaceOceanSolvent(solvent) ? 0.065 * ageMaturity : 0.025 * ageMaturity;
+    isSurfaceOceanSolvent(preferred) ? 0.065 * ageMaturity : 0.025 * ageMaturity;
 
   if (compRoll > 0.986 - liquidBonus * 0.35) {
     // L6 Transcendent Planetary Megacivilization!
@@ -391,7 +419,8 @@ function buildBiosphereFromChoice(
   complexity: Exclude<LifeComplexity, 'none' | 'transcendent'>,
 ): BiosphereProfile {
   const niche = BIOSPHERE_TEMPLATES[solvent];
-  const choice = pickOne(rng, niche.templates[complexity]);
+  let choice = pickOne(rng, niche.templates[complexity]);
+  biochemistry = choice.biochemistry ?? biochemistry;
   const bioMeta = BIOCHEMISTRY_LABELS[biochemistry];
   const compMeta = LIFE_COMPLEXITY_LABELS[complexity];
 
@@ -400,7 +429,13 @@ function buildBiosphereFromChoice(
   let hasCityLights = false;
 
   if (complexity === 'technological') {
-    const isExtinct = choice.archetype.en.toLowerCase().includes('relic') || randFloat(rng) < 0.22;
+    const isExtinct = choice.relic || randFloat(rng) < 0.22;
+    if (isExtinct && !choice.relic) {
+      choice = { ...choice, archetype: { zh: choice.archetype.zh + '遗址', en: choice.archetype.en + ' Relics' },
+        ecology: { zh: '本土生物圈仍在延续。散布各地的工业遗构记录着昔日文明的技术水平，设备已经沉寂。',
+          en: 'The native biosphere persists. Silent industrial remains record the technology of a past civilization.' },
+        biosignature: { zh: '老化的人造材料光谱与废弃基址', en: 'Weathered artificial materials and abandoned foundations' } };
+    }
     civStatus = isExtinct ? 'extinct_relic' : 'active';
     if (civStatus === 'active') {
       kardashev = Number(randRange(rng, 0.72, 1.55).toFixed(2));

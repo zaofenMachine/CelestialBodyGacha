@@ -13,9 +13,10 @@ import type {
   RingStyle,
 } from '../types/celestial';
 import { AU_KM, CATALOG_MOONS, CATALOG_ORBITS, DAYS_PER_YEAR } from '../data/orbits';
-import { effectiveSolvent } from './biosphere';
+import { supercriticalFluid, supportsSurfaceLiquid, supportsMagmaSea } from './surfacePhase';
+import { SOLAR_MASS, SOLAR_RADIUS_KM } from '../data/taxonomy';
 import { REAL_CATALOG_MAP } from '../data/realCatalog';
-import { clamp, createRng, pickOne, randFloat, randInt, randRange } from './prng';
+import { clamp, createRng, pickOne, randFloat, randInt, randRange, significant } from './prng';
 
 const tx = (zh: string, en: string): LocalizedText => ({ zh, en });
 
@@ -61,17 +62,32 @@ function seasons(deg: number) {
   return tx('四季分明', 'Distinct seasons');
 }
 
+export interface OrbitReference {
+  irradiationTempK: number;
+  maxRadiusKm: number;
+  wandering: boolean;
+}
+
+export function minimumSpinHours(massKg: number, radiusKm: number): number {
+  // Keep the equator below centrifugal break-up for a gravitationally bound sphere.
+  return 1.05 * (2 * Math.PI / 3600) * Math.sqrt((radiusKm * 1000) ** 3 / (GRAVITATIONAL_CONSTANT * massKg));
+}
+
+export function escapeSpeedKmS(p: PhysicsData): number {
+  return Math.sqrt(2 * GRAVITATIONAL_CONSTANT * p.massKg / (p.radiusKm * 1000)) / 1000;
+}
+
 export function generateOrbitalDetail(params: {
   seedHi: number; seedLo: number; realCatalogId?: number;
   category: CelestialCategory; subtype: CelestialSubtypeId; physics: PhysicsData;
-  companions: CompanionSystem; anomalies: AnomalyTag[];
+  companions: CompanionSystem; anomalies: AnomalyTag[]; reference?: OrbitReference; isFictional?: boolean;
 }): OrbitalDetail {
   const { seedHi, seedLo, realCatalogId: id, category, subtype, physics, companions, anomalies } = params;
   const rng = createRng(seedHi, seedLo, 0x0ab17);
   const ref = CATALOG_ORBITS[id ?? -1];
   const moon = CATALOG_MOONS[id ?? -1];
   const modelTilt = Number((rng() < 0.09 ? randRange(rng, 75, 179) : randRange(rng, 0, 48)).toFixed(1));
-  const escapeVelocityKmS = Math.sqrt(2 * GRAVITATIONAL_CONSTANT * physics.massKg / (physics.radiusKm * 1000)) / 1000;
+  const escapeVelocityKmS = escapeSpeedKmS(physics);
   const orientation = (deg: number, note: LocalizedText, model = false) => ({
     axialTiltDeg: deg,
     axialTiltDisplay: tx(
@@ -102,14 +118,18 @@ export function generateOrbitalDetail(params: {
         ? tx('等辐照带 · 强辐射', 'Equivalent flux · intense radiation')
         : tx('液态水辐照范围', 'Liquid-water flux range') };
   }
-  if (subtype === 'interstellar_visitor' || anomalies.some(a => a.id === 'rogue_dark')) {
+  if (subtype === 'interstellar_visitor' || (params.reference?.wandering ?? anomalies.some(a => a.id === 'rogue_dark'))) {
     return { ...orientation(modelTilt, tx('无恒星季节', 'No stellar seasons'), id !== undefined),
       kind: 'rogue', distanceLabel: tx('轨道状态', 'Orbital status'), distanceDisplay: tx('星际流浪', 'Interstellar drifter'),
       hostSummary: tx('无束缚母星', 'No bound host'), zoneTag: tx('非束缚轨道', 'Unbound trajectory') };
   }
   if (companions.kind === 'satellite' && companions.parentName) {
     const parentMassKg = randRange(rng, 0.4, 3) * 1.898e27;
-    const km = moon?.km ?? Math.round(randRange(rng, 220_000, 2_000_000));
+    const sampledKm = Math.round(randRange(rng, 220_000, 2_000_000));
+    const moonRadius = params.reference?.maxRadiusKm ?? physics.radiusKm;
+    const km = moon?.km ?? (params.reference
+      ? Math.max(sampledKm, 71492 + moonRadius, 2.44 * moonRadius * Math.cbrt(parentMassKg / physics.massKg))
+      : sampledKm);
     const days = moon?.days ?? 2 * Math.PI * Math.sqrt((km * 1000) ** 3 / (GRAVITATIONAL_CONSTANT * (parentMassKg + physics.massKg))) / 86_400;
     return { ...orientation(moon?.tilt ?? 0.1, tx('潮汐锁定 · 同面朝向主星', 'Tidally locked to primary'), !!moon && moon.tilt === undefined),
       kind: 'moon_orbit', distanceLabel: tx('距主行星距离', 'Distance to parent planet'),
@@ -125,12 +145,23 @@ export function generateOrbitalDetail(params: {
       distanceDisplay: tx('轨道未确定', 'Orbit undetermined'), hostSummary: id === 6 ? solarHost : sameText('J1407 · K5V'),
       zoneTag: id === 6 ? tx('地球撞击轨道', 'Earth impact trajectory') : tx('候选伴星', 'Candidate companion') };
   }
-  // Full-redistribution, zero-albedo equilibrium: T = 278.3 K * L^(1/4) / sqrt(a/AU).
-  // For the hottest surfaces, select a host whose photosphere is inside the inferred orbit.
-  const suitableHosts = hosts.filter(h => h.tempK > Math.SQRT2 * physics.surfaceTempK);
-  const host = pickOne(rng, suitableHosts.length ? suitableHosts : hosts.slice(-1));
+  // Sample the primary from the system identity. A hot surface may also be heated by accretion.
+  const procedural = id === undefined && !params.isFictional;
+  const candidates = procedural ? hosts : hosts.filter(h => h.tempK > Math.SQRT2 * physics.surfaceTempK);
+  const host = pickOne(rng, candidates.length ? candidates : hosts.slice(-1));
   const luminosity = ref ? ref.luminosity ?? 1 : host.luminosity;
-  const au = ref?.au ?? Math.sqrt(luminosity) * (278.3 / physics.surfaceTempK) ** 2;
+  const irradiation = params.reference?.irradiationTempK ?? physics.surfaceTempK;
+  let au = ref?.au ?? Math.sqrt(luminosity) * (278.3 / irradiation) ** 2;
+  let stableSatelliteOuterKm: number | undefined;
+  if (procedural) {
+    const radius = params.reference?.maxRadiusKm ?? physics.radiusKm;
+    const primaryRadiusKm = SOLAR_RADIUS_KM * Math.sqrt(luminosity) * (5772 / host.tempK) ** 2;
+    const massRatio = physics.massKg / (host.mass * SOLAR_MASS);
+    // Fluid Roche separation and clearance both use the largest radius on this track.
+    au = Math.max(au, 1.01 * (primaryRadiusKm + radius) / AU_KM, 2.44 * radius / (Math.cbrt(massRatio) * AU_KM));
+    au = significant(au);
+    stableSatelliteOuterKm = significant(0.48 * au * AU_KM * Math.cbrt(massRatio / 3));
+  }
   const days = ref?.days ?? DAYS_PER_YEAR * Math.sqrt(au ** 3 / host.mass);
   const locked = subtype === 'eyeball_planet' || au < 0.06;
   const tilt = ref?.tilt ?? (locked ? 0.1 : modelTilt);
@@ -139,8 +170,18 @@ export function generateOrbitalDetail(params: {
     kind: 'planet_orbit', distanceLabel: tx('距母星距离', 'Distance to host star'),
     distanceDisplay: sameText(auNumber(au) + ' AU'), orbitalDistanceAu: au, orbitalPeriodDisplay: periodDisplay(days),
     ...(locked ? { synchronousRotationHours: days * 24 } : {}),
+    ...(procedural ? { equilibriumTempK: significant(278.3 * luminosity ** 0.25 / Math.sqrt(au)), stableSatelliteOuterKm } : {}),
     hostSummary: ref ? (ref.host ? sameText(ref.host) : solarHost) : host.name,
     zoneTag: irradiationZone(au / Math.sqrt(luminosity)) };
+}
+
+export function constrainMoons(companions: CompanionSystem, orbit: OrbitalDetail, p: PhysicsData): CompanionSystem {
+  if (!companions.moonCount || orbit.stableSatelliteOuterKm === undefined) return companions;
+  // A representative rocky moon must fit outside the planet and its fluid Roche limit.
+  const innerKm = Math.max(p.radiusKm * 1.05, 2.44 * p.radiusKm * Math.cbrt(p.densityGcm3 / 3));
+  if (orbit.stableSatelliteOuterKm > innerKm) return companions;
+  return { ...companions, moonCount: 0, majorMoonsCount: 0,
+    note: tx('恒星潮汐限制了卫星轨道的稳定范围。', 'Stellar tides leave no stable orbit for a model moon.') };
 }
 
 const chem = (formula: string, zh: string, en: string, percent: number, color: string): ChemicalComponent => ({
@@ -437,7 +478,7 @@ const realAtmo: Partial<Record<number, Omit<AtmosphereDetail, 'pressureAtm'>>> =
   },
 };
 
-export function generateAtmosphereDetail(params: {
+interface AtmosphereInputs {
   seedHi: number;
   seedLo: number;
   category: CelestialCategory;
@@ -447,7 +488,32 @@ export function generateAtmosphereDetail(params: {
   candidateSolvent?: import('../types/celestial').SolventType;
   isReal: boolean;
   realCatalogId?: number;
-}): AtmosphereDetail {
+}
+
+const molarMass: Record<string, number> = {
+  'H': 1.008, 'H₂': 2.016, 'He': 4.0026, 'Ne': 20.18, 'Ar': 39.948, 'Na': 22.990, 'O': 15.999,
+  'N₂': 28.0134, 'O₂': 31.998, 'H₂O': 18.015, 'CO': 28.010, 'CO₂': 44.0095, 'SO₂': 64.066,
+  'NH₃': 17.031, 'CH₄': 16.043, 'C₂H₆': 30.070, 'SiO': 44.0845,
+};
+
+export function generateAtmosphereDetail(params: AtmosphereInputs): AtmosphereDetail {
+  const a = atmosphereComposition(params);
+  if (params.isReal || !a.hasAtmosphere || !a.composition.length) return a;
+  let mass = 0, total = 0;
+  for (const component of a.composition) {
+    const gases = component.formula.replace(/^sc/, '').split('/');
+    // Combined trace-gas bins use equal mole fractions, as in the survival calculation.
+    const mean = gases.reduce((sum, gas) => sum + molarMass[gas], 0) / gases.length;
+    if (!Number.isFinite(mean)) throw new Error('Unknown atmospheric gas: ' + component.formula);
+    mass += mean * component.percent;
+    total += component.percent;
+  }
+  const p = params.physics;
+  const heightKm = 8.314462618 * p.surfaceTempK / ((mass / total) * 9.80665 * p.surfaceGravityG);
+  return { ...a, scaleHeightKm: Number(heightKm.toPrecision(4)) };
+}
+
+function atmosphereComposition(params: AtmosphereInputs): AtmosphereDetail {
   const { seedHi, seedLo, category, subtype, physics: p, biosphere, isReal, realCatalogId } = params;
 
   if (category === 'star' || category === 'compact' || category === 'black_hole') {
@@ -455,7 +521,7 @@ export function generateAtmosphereDetail(params: {
       hasAtmosphere: false,
       pressureAtm: 0,
       scaleHeightKm: 0,
-      pressureReference: isReal ? 'not_applicable' : undefined,
+      pressureReference: 'not_applicable',
       summary:
         category === 'star'
           ? tx('电离氢氦光球层与日冕等离子体', 'Ionized H/He photosphere & coronal plasma')
@@ -489,34 +555,32 @@ export function generateAtmosphereDetail(params: {
   }
 
   const rng = createRng(seedHi ^ 0x4a7f219, seedLo ^ 0x31b8c5, 0xa705);
-  const g = Math.max(0.02, p.surfaceGravityG);
-  const scaleHeightKm = Number(clamp((p.surfaceTempK / (28.0 * g)) * 0.85, 0.8, 120).toFixed(1));
-  const effSolvent = effectiveSolvent(biosphere, params.candidateSolvent);
+  const effSolvent = params.candidateSolvent ?? biosphere.solvent;
+
+  if (category === 'terrestrial' && p.surfaceTempK >= 1200 && !supportsMagmaSea(p.surfaceTempK, p.atmosphereAtm)) {
+    return { hasAtmosphere: p.atmosphereAtm >= 0.0005, pressureAtm: p.atmosphereAtm, scaleHeightKm: 0,
+      summary: tx('硅酸盐在表层汽化，岩石蒸气包含 SiO 和氧。', 'Surface silicates vaporize into a rock-vapour layer containing SiO and oxygen.'),
+      composition: [chem('SiO', '一氧化硅', 'Silicon monoxide', 58, '#dd9f72'), chem('O', '原子氧', 'Atomic oxygen', 42, '#a5cbea')] };
+  }
+
+  if (effSolvent === 'supercritical_ocean') {
+    const fluid = supercriticalFluid(p);
+    if (fluid) {
+      const primary = fluid === 'scH₂O' ? chem(fluid, '超临界水', 'Supercritical water', 84, '#14b8a6')
+        : chem(fluid, '超临界二氧化碳', 'Supercritical carbon dioxide', 84, '#fb923c');
+      return { hasAtmosphere: true, pressureAtm: p.atmosphereAtm, scaleHeightKm: 0,
+        summary: tx('高压包层与深处的' + primary.name.zh + '流体连续相接。',
+          'A dense envelope grades into a ' + primary.name.en.toLowerCase() + ' layer.'),
+        composition: [primary, chem('N₂', '氮气', 'Nitrogen', 12, '#38bdf8'), chem('Ar', '氩', 'Argon', 4, '#a78bfa')] };
+    }
+  }
 
   if (category === 'gas_giant') {
-    if (effSolvent === 'supercritical_ocean') {
-      const scAtm = Math.max(p.atmosphereAtm, Number(randRange(rng, 140, 620).toFixed(1)));
-      return {
-        hasAtmosphere: true,
-        pressureAtm: scAtm,
-        scaleHeightKm: Number(clamp(scaleHeightKm * 0.72, 4, 58).toFixed(1)),
-        summary: tx(
-          '富氢氢海（Hycean）高压大气——无缝下潜过渡至全球超临界水海洋',
-          'High-pressure Hycean H₂ envelope transitioning seamlessly into a global supercritical H₂O ocean',
-        ),
-        composition: normalizeComposition([
-          chem('H₂', '氢气', 'Hydrogen', randRange(rng, 68, 79), '#60a5fa'),
-          chem('scH₂O', '超临界水汽', 'Supercritical H₂O', randRange(rng, 10, 22), '#14b8a6'),
-          chem('He', '氦气', 'Helium', randRange(rng, 6, 12), '#fde047'),
-          chem('CH₄/NH₃', '甲烷与氨', 'Methane & Ammonia', randRange(rng, 1, 4), '#a78bfa'),
-        ]),
-      };
-    }
     const isIce = subtype === 'ice_giant' || subtype === 'sub_neptune';
-    const isHot = subtype === 'hot_jupiter';
+    const isHot = p.surfaceTempK >= 900;
     const h2 = isIce ? randRange(rng, 76, 85) : randRange(rng, 85, 93);
     const he = isIce ? randRange(rng, 11, 17) : randRange(rng, 6, 13);
-    const third = isIce
+    const third = isIce && !isHot
       ? chem('CH₄', '甲烷', 'Methane', randRange(rng, 1.5, 4.5), '#22d3ee')
       : isHot
         ? chem('CO/SiO', '一氧化碳与硅酸盐雾', 'CO & Silicate Haze', randRange(rng, 0.5, 2.2), '#fb923c')
@@ -524,8 +588,8 @@ export function generateAtmosphereDetail(params: {
     return {
       hasAtmosphere: true,
       pressureAtm: p.atmosphereAtm,
-      scaleHeightKm,
-      summary: isIce
+      scaleHeightKm: 0,
+      summary: isIce && p.surfaceTempK < 350
         ? tx('氢氦与深层挥发物冰云混合大气', 'H₂/He envelope over volatile methane/ammonia clouds')
         : isHot
           ? tx('受母星炙烤的膨胀氢氦与金属氧化物大气', 'Inflated H₂/He sky with vaporized silicate/metal clouds')
@@ -538,31 +602,11 @@ export function generateAtmosphereDetail(params: {
     };
   }
 
-  // Build chemically coherent procedural planetary atmospheres (handle dense exotic oceans before vacuum check!)
-  if (effSolvent === 'supercritical_ocean') {
-    const scAtm = Math.max(p.atmosphereAtm, Number(randRange(rng, 85, 340).toFixed(1)));
-    return {
-      hasAtmosphere: true,
-      pressureAtm: scAtm,
-      scaleHeightKm: Number(clamp(scaleHeightKm * 0.65, 2.5, 45).toFixed(1)),
-      summary: tx(
-        '超临界连续相厚重大气——向下平滑过渡为无界超临界流体海洋',
-        'Dense supercritical continuum atmosphere merging seamlessly into a boundaryless supercritical ocean',
-      ),
-      composition: normalizeComposition([
-        chem('scH₂O', '超临界水汽', 'Supercritical H₂O', randRange(rng, 42, 68), '#14b8a6'),
-        chem('scCO₂', '超临界 CO₂', 'Supercritical CO₂', randRange(rng, 18, 42), '#fb923c'),
-        chem('N₂', '氮气', 'Nitrogen', randRange(rng, 5, 16), '#38bdf8'),
-        chem('NH₃/H₂', '氨与氢', 'Ammonia & Hydrogen', randRange(rng, 2, 10), '#a78bfa'),
-      ]),
-    };
-  }
-
   if (effSolvent === 'liquid_ammonia') {
     return {
       hasAtmosphere: true,
-      pressureAtm: Math.max(p.atmosphereAtm, Number(randRange(rng, 1.2, 6.8).toFixed(2))),
-      scaleHeightKm,
+      pressureAtm: p.atmosphereAtm,
+      scaleHeightKm: 0,
       summary: tx('低温氮-氨-氢还原性大气与蓝白色氨冰云', 'Cryogenic nitrogen–ammonia reducing sky with ammonia ice clouds'),
       composition: normalizeComposition([
         chem('N₂', '氮气', 'Nitrogen', randRange(rng, 72, 86), '#38bdf8'),
@@ -579,8 +623,8 @@ export function generateAtmosphereDetail(params: {
     const h2 = randRange(rng, 0.5, 2.5);
     return {
       hasAtmosphere: true,
-      pressureAtm: Math.max(p.atmosphereAtm, Number(randRange(rng, 0.9, 3.8).toFixed(2))),
-      scaleHeightKm,
+      pressureAtm: p.atmosphereAtm,
+      scaleHeightKm: 0,
       summary: tx('浓雾氮-甲烷低温还原性大气', 'Hazy cryogenic nitrogen–methane reducing atmosphere'),
       composition: normalizeComposition([
         chem('N₂', '氮气', 'Nitrogen', n2, '#38bdf8'),
@@ -594,8 +638,8 @@ export function generateAtmosphereDetail(params: {
   if (effSolvent === 'liquid_co2') {
     return {
       hasAtmosphere: true,
-      pressureAtm: Math.max(p.atmosphereAtm, Number(randRange(rng, 12, 68).toFixed(1))),
-      scaleHeightKm,
+      pressureAtm: p.atmosphereAtm,
+      scaleHeightKm: 0,
       summary: tx('高压致密二氧化碳与氮气混合大气', 'High-pressure dense CO₂/N₂ cap sky'),
       composition: normalizeComposition([
         chem('CO₂', '二氧化碳', 'Carbon Dioxide', randRange(rng, 78, 95), '#fb923c'),
@@ -608,8 +652,8 @@ export function generateAtmosphereDetail(params: {
   if (effSolvent === 'liquid_nitrogen') {
     return {
       hasAtmosphere: true,
-      pressureAtm: Math.max(p.atmosphereAtm, Number(randRange(rng, 0.4, 2.4).toFixed(2))),
-      scaleHeightKm,
+      pressureAtm: p.atmosphereAtm,
+      scaleHeightKm: 0,
       summary: tx('极寒氮气-氖气-一氧化碳冰雾大气', 'Cryogenic nitrogen–neon–CO frost-haze atmosphere'),
       composition: normalizeComposition([
         chem('N₂', '氮气', 'Nitrogen', randRange(rng, 88, 97), '#38bdf8'),
@@ -629,15 +673,15 @@ export function generateAtmosphereDetail(params: {
     };
   }
 
-  if (effSolvent === 'sulfuric_cloud' || subtype === 'lava_world') {
-    const isLava = subtype === 'lava_world' || p.surfaceTempK > 720;
+  if (effSolvent === 'sulfuric_cloud' || effSolvent === 'magma_silicate') {
+    const isLava = effSolvent === 'magma_silicate';
     return {
       hasAtmosphere: true,
       pressureAtm: p.atmosphereAtm,
-      scaleHeightKm,
+      scaleHeightKm: 0,
       summary: isLava
         ? tx('火山喷发维持的二氧化硫与硅酸盐蒸汽层', 'Volcanic SO₂ and vaporized rock-vapor atmosphere')
-        : tx('炽热温室二氧化碳大气与高空硫酸云层', 'Runaway CO₂ greenhouse capped by H₂SO₄ cloud decks'),
+        : tx('高温二氧化碳大气，较冷的高空有硫酸气溶胶云层', 'Hot CO₂ atmosphere with sulfuric acid aerosols in the cooler upper cloud deck'),
       composition: normalizeComposition(
         isLava
           ? [
@@ -654,18 +698,19 @@ export function generateAtmosphereDetail(params: {
     };
   }
 
-  if (p.surfaceTempK < 95) {
-    return {
-      hasAtmosphere: true,
-      pressureAtm: p.atmosphereAtm,
-      scaleHeightKm,
-      summary: tx('极寒氮-氖-甲烷冰雾大气', 'Ultra-cold nitrogen–neon–methane frost atmosphere'),
-      composition: normalizeComposition([
-        chem('N₂', '氮气', 'Nitrogen', randRange(rng, 82, 95), '#38bdf8'),
-        chem('Ne', '氖气', 'Neon', randRange(rng, 2, 10), '#818cf8'),
-        chem('CH₄', '甲烷', 'Methane', randRange(rng, 1, 6), '#f59e0b'),
-      ]),
-    };
+  if (p.surfaceTempK < 195) {
+    const nitrogenCondenses = p.surfaceTempK < 63.15 || supportsSurfaceLiquid('liquid_nitrogen', p.surfaceTempK, p.atmosphereAtm);
+    const primary = nitrogenCondenses ? chem('H₂', '氢气', 'Hydrogen', 88, '#60a5fa')
+      : chem('N₂', '氮气', 'Nitrogen', 93, '#38bdf8');
+    return { hasAtmosphere: true, pressureAtm: p.atmosphereAtm, scaleHeightKm: 0,
+      summary: tx('寒冷的' + primary.name.zh + '主导大气，含少量氦。', 'Cold ' + primary.name.en.toLowerCase() + '-dominated atmosphere with helium.'),
+      composition: [primary, chem('He', '氦', 'Helium', 100 - primary.percent, '#fde047')] };
+  }
+
+  if (subtype === 'ocean_world' && effSolvent === 'dry_lithic' && p.surfaceTempK >= 273.16) {
+    return { hasAtmosphere: true, pressureAtm: p.atmosphereAtm, scaleHeightKm: 0,
+      summary: tx('高温水蒸气包层，表层水库已蒸发。', 'A steam envelope overlies the evaporated surface reservoir.'),
+      composition: [chem('H₂O', '水蒸气', 'Water vapour', 89, '#38bdf8'), chem('N₂', '氮气', 'Nitrogen', 11, '#60a5fa')] };
   }
 
   // Temperate / Ocean / Eyeball / Desert terrestrial worlds
@@ -678,7 +723,7 @@ export function generateAtmosphereDetail(params: {
   return {
     hasAtmosphere: true,
     pressureAtm: p.atmosphereAtm,
-    scaleHeightKm,
+    scaleHeightKm: 0,
     summary: hasO2
       ? tx('生物光合作用维持的含氧氮气大气', 'Biologically oxygenated nitrogen atmosphere')
       : tx('以氮气与二氧化碳为主的原生行星大气', 'Primordial nitrogen–carbon dioxide atmosphere'),
@@ -790,7 +835,7 @@ export function generateOceanDetail(params: {
     isReal,
     realCatalogId,
   } = params;
-  const effSolvent = effectiveSolvent(biosphere, candidateSolvent);
+  const effSolvent = candidateSolvent ?? biosphere.solvent;
 
   if (isReal && realCatalogId !== undefined) {
     const archived = realOceans[realCatalogId];
@@ -826,24 +871,17 @@ export function generateOceanDetail(params: {
 
   // Supercritical Fluid Ocean (no sharp meniscus between sea and sky!)
   if (effSolvent === 'supercritical_ocean') {
-    const avg = Number(randRange(rng, 24, 145).toFixed(1));
-    return {
-      hasOcean: true,
-      isSubsurface: false,
-      avgDepthKm: avg,
-      maxDepthKm: Number((avg * randRange(rng, 1.35, 2.0)).toFixed(1)),
-      coveragePercent: Math.round(clamp(Math.max(0.68, oceanLevelVisual) * 100, 62, 100)),
-      summary: tx(
-        '无海平面边界的超临界流体海洋（兼具液体高溶解力与气体零表面张力）',
-        'Boundaryless supercritical fluid ocean combining liquid solvency with gas-like zero surface tension',
-      ),
-      composition: normalizeComposition([
-        chem('scH₂O', '超临界水', 'Supercritical Water', randRange(rng, 48, 72), '#14b8a6'),
-        chem('scCO₂', '超临界二氧化碳', 'Supercritical CO₂', randRange(rng, 16, 36), '#0ea5e9'),
-        chem('scNH₃', '超临界氨', 'Supercritical Ammonia', randRange(rng, 4, 14), '#a78bfa'),
-        chem('Salts', '溶解超临界盐相', 'Dissolved Mineral Phase', randRange(rng, 2, 8), '#e2e8f0'),
-      ]),
-    };
+    const fluid = supercriticalFluid(p);
+    if (fluid) {
+      const avg = Number(randRange(rng, 24, 145).toFixed(1));
+      const primary = fluid === 'scH₂O' ? chem(fluid, '超临界水', 'Supercritical water', 96, '#14b8a6')
+        : chem(fluid, '超临界二氧化碳', 'Supercritical carbon dioxide', 96, '#fb923c');
+      return { hasOcean: true, isSubsurface: false, avgDepthKm: avg,
+        maxDepthKm: Number((avg * randRange(rng, 1.35, 2)).toFixed(1)),
+        coveragePercent: Math.round(clamp(Math.max(0.68, oceanLevelVisual) * 100, 62, 100)),
+        summary: tx(primary.name.zh + '在此温压下形成连续流体层。', primary.name.en + ' forms a continuous fluid layer at this temperature and pressure.'),
+        composition: [primary, chem('Solutes', '溶解物质', 'Dissolved material', 4, '#e2e8f0')] };
+    }
   }
 
   // Liquid Ammonia Surface Ocean
@@ -864,11 +902,7 @@ export function generateOceanDetail(params: {
     };
   }
 
-  // Subsurface ocean on ice moons OR frozen-epoch ocean worlds!
-  if (
-    (subtype === 'ice_moon' && effSolvent === 'subsurface_water_ammonia') ||
-    (subtype === 'ocean_world' && (effSolvent === 'subsurface_water_ammonia' || p.surfaceTempK < 235))
-  ) {
+  if (effSolvent === 'subsurface_water_ammonia') {
     const avg = Number(randRange(rng, subtype === 'ocean_world' ? 55 : 22, subtype === 'ocean_world' ? 185 : 135).toFixed(1));
     return {
       hasOcean: true,
@@ -931,16 +965,16 @@ export function generateOceanDetail(params: {
       avgDepthKm: avg,
       maxDepthKm: Number((avg * randRange(rng, 1.5, 2.4)).toFixed(2)),
       coveragePercent: Math.round(clamp(Math.max(0.38, oceanLevelVisual) * 86, 22, 84)),
-      summary: tx('超低温幽蓝液态氮与液氖海盆', 'Ultra-cryogenic indigo liquid nitrogen & neon basins'),
+      summary: tx('富含溶解挥发物的低温液氮海盆', 'Liquid nitrogen basins with dissolved volatiles'),
       composition: normalizeComposition([
         chem('N₂', '液态氮', 'Liquid Nitrogen', randRange(rng, 78, 90), '#6366f1'),
         chem('CH₄', '液态甲烷', 'Liquid Methane', randRange(rng, 5, 14), '#f59e0b'),
-        chem('Ne', '液态氖', 'Liquid Neon', randRange(rng, 3, 9), '#38bdf8'),
+        chem('Ne', '溶解氖', 'Dissolved neon', randRange(rng, 3, 9), '#38bdf8'),
       ]),
     };
   }
 
-  if (subtype === 'lava_world' && p.surfaceTempK > 900) {
+  if (effSolvent === 'magma_silicate' && supportsMagmaSea(p.surfaceTempK, p.atmosphereAtm)) {
     const avg = Number(randRange(rng, 1.2, 18).toFixed(1));
     return {
       hasOcean: true,
@@ -957,29 +991,7 @@ export function generateOceanDetail(params: {
     };
   }
 
-  // Ocean worlds at high temperature without supercritical override still possess a supercritical steam-water ocean
-  if (subtype === 'ocean_world' && p.surfaceTempK >= 420) {
-    const avg = Number(randRange(rng, 35, 160).toFixed(1));
-    return {
-      hasOcean: true,
-      isSubsurface: false,
-      avgDepthKm: avg,
-      maxDepthKm: Number((avg * randRange(rng, 1.3, 1.8)).toFixed(1)),
-      coveragePercent: 100,
-      summary: tx('高温高压下的全球超临界蒸汽-液态水连续海洋', 'Global hot supercritical steam–water continuum ocean'),
-      composition: normalizeComposition([
-        chem('scH₂O', '超临界水', 'Supercritical Water', randRange(rng, 72, 88), '#14b8a6'),
-        chem('scCO₂', '超临界二氧化碳', 'Supercritical CO₂', randRange(rng, 6, 18), '#0ea5e9'),
-        chem('Salts', '高温溶解盐相', 'Dissolved Salts', randRange(rng, 3, 9), '#e2e8f0'),
-      ]),
-    };
-  }
-
-  if (
-    oceanLevelVisual >= 0.08 ||
-    subtype === 'ocean_world' ||
-    (biosphere.hasLife && biosphere.solvent === 'liquid_water')
-  ) {
+  if (effSolvent === 'liquid_water') {
     const isOceanWorld = subtype === 'ocean_world';
     const avg = isOceanWorld
       ? Number(randRange(rng, 35, 175).toFixed(1))
@@ -1010,7 +1022,10 @@ export function generateOceanDetail(params: {
     avgDepthKm: 0,
     maxDepthKm: 0,
     coveragePercent: 0,
-    summary: tx('地表无液态海洋（干燥岩石或极地微霜）', 'No surface liquid ocean (dry crust or trace polar frost)'),
+    summary: subtype === 'ocean_world'
+      ? tx('此历元的温度和气压无法维持露天水海。', 'At this epoch water does not form a stable surface sea.')
+      : p.surfaceTempK > 350 ? tx('此历元地表未形成稳定的液态海。', 'No stable surface sea at this epoch.')
+      : tx('地表无液态海洋（干燥岩石或极地微霜）', 'No surface liquid ocean (dry crust or trace polar frost)'),
     composition: [],
   };
 }

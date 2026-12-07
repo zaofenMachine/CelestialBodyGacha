@@ -70,7 +70,7 @@ export interface LevelUpSnapshot {
   chestsAwarded: number;
 }
 
-const CATALOG_ENVIRONMENT_VERSION = 1;
+const CATALOG_ENVIRONMENT_VERSION = 3;
 
 interface PersistedSave {
   version: 1;
@@ -269,41 +269,39 @@ function restoreSave(parsed: Partial<PersistedSave> & { gmMode?: unknown }): Per
   }
   restored.records = upgradedRecords;
   if ((safeParsed.catalogEnvironmentVersion ?? 0) < CATALOG_ENVIRONMENT_VERSION) {
-    migrateCatalogEnvironment(restored);
+    migrateEnvironments(restored);
   }
   return restored;
 }
 
-function migrateCatalogEnvironment(save: PersistedSave): void {
-  const exotic = new Set(save.stats.exoticOceanUids);
+function migrateEnvironments(save: PersistedSave): void {
+  const historicalOceans = new Set(save.stats.exoticOceanUids);
+  const exotic = new Set<string>();
+  let records: PersistedSave['records'] = {};
+  // Historical winners can predate the retained collection. Recalculate each from its identity first.
+  for (const old of Object.values(save.records)) {
+    if (!old || typeof old.seedLo !== 'number') continue;
+    const body = generateBodyFromIdentity(old);
+    const refreshed = evaluateRecordBreaks(body, {}, old.achievedAt).nextRecords[old.key];
+    if (refreshed) records[old.key] = { ...refreshed, bodyName: old.bodyName };
+  }
   save.cards = save.cards.map(card => {
-    if (!card.isReal) return card;
     const body = generateBodyFromIdentity(card);
+    if (card.source !== 'shared') records = evaluateRecordBreaks(body, records, card.obtainedAt, true).nextRecords;
     if (hasExoticOcean(body)) exotic.add(card.uid);
-    else exotic.delete(card.uid);
+    historicalOceans.delete(card.uid);
     return { ...card, ...bodyToCompact(body, card.source, card.customName), obtainedAt: card.obtainedAt };
   });
-  save.stats.exoticOceanUids = [...exotic];
-
-  // Old records can outlive the recent-card window. Re-rank only if the winning
-  // real ocean changed, using the unpacked collection and the usual eligibility.
-  const old = save.records.deepestOcean;
-  if (old?.isReal) {
-    const corrected = generateBodyFromIdentity(old).oceanDetail.maxDepthKm;
-    if (corrected !== old.value) {
-      let best = corrected > 0 ? { ...old, value: corrected } : undefined;
-      for (const card of save.cards) {
-        if (card.source === 'shared' || card.uid === old.bodyUid) continue;
-        const body = generateBodyFromIdentity(card);
-        const depth = body.oceanDetail.maxDepthKm;
-        if (depth > 0 && (!best || depth > best.value || (depth === best.value && card.obtainedAt < best.achievedAt))) {
-          best = recordEntry('deepestOcean', depth, body, card.obtainedAt);
-        }
-      }
-      if (best) save.records.deepestOcean = best;
-      else delete save.records.deepestOcean;
-    }
+  // Earlier versions retained the discovery UID even when the card left the binder.
+  for (const uid of historicalOceans) {
+    const match = /^([PRF])-([0-9A-F]{8})([0-9A-F]{8})-(\d{1,2})$/.exec(uid);
+    if (!match) continue;
+    const identity = { isReal: match[1] === 'R', isFictional: match[1] === 'F',
+      seedHi: parseInt(match[2], 16), seedLo: parseInt(match[3], 16), timeSliceIndex: Number(match[4]) };
+    if (validIdentity(identity) && hasExoticOcean(generateBodyFromIdentity(identity))) exotic.add(uid);
   }
+  save.stats.exoticOceanUids = [...exotic];
+  save.records = records;
   save.catalogEnvironmentVersion = CATALOG_ENVIRONMENT_VERSION;
 }
 
@@ -488,6 +486,7 @@ function evaluateRecordBreaks(
   body: CelestialBody,
   current: Partial<Record<RecordKey, RecordEntry>>,
   now: number,
+  historical = false,
 ): { nextRecords: Partial<Record<RecordKey, RecordEntry>>; broken: RecordKey[] } {
   const next = { ...current };
   const broken: RecordKey[] = [];
@@ -496,7 +495,7 @@ function evaluateRecordBreaks(
   const check = (key: RecordKey, value: number, better: (v: number, old: number) => boolean) => {
     if (!Number.isFinite(value)) return;
     const prev = next[key];
-    if (!prev || better(value, prev.value)) {
+    if (!prev || better(value, prev.value) || (historical && value === prev.value && prev.bodyUid !== body.uid && now < prev.achievedAt)) {
       next[key] = recordEntry(key, value, body, now);
       broken.push(key);
     }
@@ -504,10 +503,12 @@ function evaluateRecordBreaks(
 
   check('maxMass', p.massKg, (v, o) => v > o);
   check('minRadius', p.radiusKm, (v, o) => v < o && v > 0);
-  check('maxTemp', p.surfaceTempK, (v, o) => v > o);
-  check('minTemp', p.surfaceTempK, (v, o) => v < o && v > 0);
+  if (body.category !== 'black_hole' || body.visual.accretionIntensity > 0) {
+    check('maxTemp', p.surfaceTempK, (v, o) => v > o);
+    check('minTemp', p.surfaceTempK, (v, o) => v < o && v > 0);
+  }
   check('maxDensity', p.densityGcm3, (v, o) => v > o);
-  check('fastestSpin', p.rotationPeriodHours, (v, o) => v < o && v > 0);
+  if (body.category !== 'black_hole') check('fastestSpin', p.rotationPeriodHours, (v, o) => v < o && v > 0);
   check('highestEsi', p.esi, (v, o) => v > o);
   if (body.oceanDetail.hasOcean && body.oceanDetail.maxDepthKm > 0)
     check('deepestOcean', body.oceanDetail.maxDepthKm, (v, o) => v > o);

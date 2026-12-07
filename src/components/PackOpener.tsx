@@ -1,3 +1,4 @@
+import { displayScore } from '../core/scoring';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
@@ -1249,7 +1250,7 @@ export const PackOpener: React.FC = () => {
                           {pickText(SUBTYPE_MAP[item.body.subtype].name, lang)}
                         </span>
                         <span className="font-mono-sci text-xs font-bold" style={{ color: rColor }}>
-                          {Math.round(item.body.score)}
+                          {displayScore(item.body.score)}
                         </span>
                       </div>
                     </div>

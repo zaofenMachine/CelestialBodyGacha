@@ -78,6 +78,53 @@ it('repairs real catalog metadata and ocean records when importing an older save
   expect(state().records.deepestOcean).toEqual(corrected.records.deepestOcean);
 });
 
+it('refreshes 1.0.4 life-pack filters and ocean records without spending another pack', () => {
+  state().importShareCode('20V8V-7W4AZ-GD7PK-G0000-00DKY');
+  state().importShareCode('21ZBV-VP415-34KSM-G0000-01Y3A');
+  const legacy = JSON.parse(state().exportSaveJson());
+  legacy.catalogEnvironmentVersion = 1;
+  const [hot, cold] = legacy.cards;
+  hot.source = cold.source = 'pack';
+  cold.solvent = 'sulfuric_cloud';
+  hot.solvent = 'liquid_methane';
+  hot.favorite = true;
+  legacy.stats.exoticOceanUids = [hot.uid];
+  legacy.records.deepestOcean = { ...hot, bodyUid: hot.uid, bodyName: { zh: 'K2-4411 f', en: 'K2-4411 f' },
+    key: 'deepestOcean', value: 8.74, achievedAt: hot.obtainedAt };
+  expect(state().importSaveJson(JSON.stringify(legacy))).toBe(true);
+  expect(state().cards[0]).toMatchObject({ uid: hot.uid, obtainedAt: hot.obtainedAt, favorite: true,
+    rarity: 'SR', lifeComplexity: 'unicellular', solvent: 'sulfuric_cloud' });
+  expect(state().cards[1]).toMatchObject({ uid: cold.uid, lifeComplexity: 'multicellular', solvent: 'dry_lithic' });
+  expect(state().stats.exoticOceanUids).not.toContain(hot.uid);
+  expect(state().records.deepestOcean).toBeUndefined();
+  expect(state().totalPulls).toBe(legacy.totalPulls);
+  expect(state().packEnergy).toBe(legacy.packEnergy);
+});
+
+it('rebuilds v2 records and earlier ocean discoveries, including cards outside the retained binder', () => {
+  state().importShareCode('20F7B-9PD0P-30QPC-G0000-00N2J');
+  state().importShareCode('211B7-7CHWX-GDFYB-R0000-00F6A');
+  state().importShareCode('21ZBV-VP415-34KSM-G0000-01Y3A');
+  const legacy = JSON.parse(state().exportSaveJson());
+  legacy.catalogEnvironmentVersion = 2;
+  const [planet, blackHole, vanishedSea] = legacy.cards;
+  planet.source = 'pack';
+  planet.favorite = true;
+  planet.customName = '我的观测';
+  legacy.stats.exoticOceanUids = [vanishedSea.uid, 'R-0000000000000010-0'];
+  legacy.cards = [planet];
+  legacy.records.fastestSpin = { ...blackHole, bodyUid: blackHole.uid, bodyName: { zh: '黑洞', en: 'Black hole' },
+    key: 'fastestSpin', value: 0.0001, achievedAt: blackHole.obtainedAt };
+  expect(state().importSaveJson(JSON.stringify(legacy))).toBe(true);
+  expect(state().cards[0]).toMatchObject({ uid: planet.uid, customName: '我的观测', favorite: true, obtainedAt: planet.obtainedAt });
+  expect(state().records.fastestSpin).toMatchObject({ bodyUid: planet.uid, achievedAt: planet.obtainedAt });
+  expect(state().stats.exoticOceanUids).toEqual(['R-0000000000000010-0']);
+  expect(state().pity).toEqual(legacy.pity);
+  const refreshed = state().exportSaveJson();
+  expect(state().importSaveJson(refreshed)).toBe(true);
+  expect(state().records.fastestSpin).toMatchObject({ bodyUid: planet.uid });
+});
+
 it('recovers a valid backup after a parseable primary fails migration, preserving the good copy', async () => {
   state().performPull('deep_basic', 10);
   state().toggleMute();

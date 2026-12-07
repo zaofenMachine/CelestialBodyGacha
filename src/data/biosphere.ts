@@ -108,7 +108,7 @@ export const SOLVENT_LABELS: Record<
   },
   liquid_nitrogen: {
     name: tx('超低温液态氮海', 'Cryogenic Liquid Nitrogen Sea'),
-    formula: 'N₂ / Ne',
+    formula: 'N₂',
     oceanColor: [0.07, 0.10, 0.22],
     shallowColor: [0.28, 0.36, 0.62],
     atmoTint: [0.62, 0.74, 0.98],
@@ -228,6 +228,8 @@ export interface NicheTemplate {
     Exclude<LifeComplexity, 'none' | 'transcendent'>,
     Array<{
       archetype: LocalizedText;
+      biochemistry?: BiochemistryType;
+      relic?: boolean;
       ecology: LocalizedText;
       biosignature: LocalizedText;
       floraOverride?: [number, number, number];
@@ -397,6 +399,7 @@ export const BIOSPHERE_TEMPLATES: Record<Exclude<SolventType, 'none'>, NicheTemp
           biosignature: tx('夜面人造钠/LED 光谱 + 窄带调制射电 + 轨道金属反照', 'Night city spectra + narrowband radio + orbital albedo'),
         },
         {
+          relic: true,
           archetype: tx('沉寂的海洋遗迹文明', 'Silent Oceanic Relic Civilization'),
           ecology: tx(
             '大气中仍残留半衰期数百万年的人造氟化物，大陆架深处沉睡着规整如晶格的钛合金穹顶废墟。',
@@ -471,10 +474,11 @@ export const BIOSPHERE_TEMPLATES: Record<Exclude<SolventType, 'none'>, NicheTemp
     templates: {
       unicellular: [
         {
+          biochemistry: 'carbon_cryo_azotosome',
           archetype: tx('乙炔呼吸低温微菌', 'Acetylene-Breathing Cryo-Microbes'),
           ecology: tx(
-            '在 -180°C 的液态甲烷湖底，氮醇脂膜细胞吸入氢气、分解乙炔释放甲烷，代谢极慢却近乎永恒。',
-            'At -180°C, acrylonitrile-membrane cells inhale H₂ and crack acetylene on liquid methane lakebeds at glacial pace.',
+            '在低温液态甲烷湖底，氮醇脂膜细胞吸入氢气、分解乙炔释放甲烷，代谢极慢却近乎永恒。',
+            'In the cold lakes, acrylonitrile-membrane cells inhale H₂ and crack acetylene on liquid methane lakebeds at glacial pace.',
           ),
           biosignature: tx('近地表 H₂ 与 C₂H₂ 神秘耗竭（泰坦式生物信号）', 'Surface H₂ & C₂H₂ depletion (Titan-class biosignature)'),
         },
@@ -514,8 +518,8 @@ export const BIOSPHERE_TEMPLATES: Record<Exclude<SolventType, 'none'>, NicheTemp
         {
           archetype: tx('超导寒域硅光文明', 'Superconducting Cryo-Civilization'),
           ecology: tx(
-            '在 -180°C 的天然低温里，超导电网几乎零损耗！整个星球被优雅的低温光子网络与琥珀色穹顶城市串联。',
-            'Natural -180°C temperatures allow effortless room-ambient superconducting grids, illuminating the hazy night hemisphere in violet-gold.',
+            '在甲烷海岸的低温环境里，超导电网几乎零损耗！整个星球被优雅的低温光子网络与琥珀色穹顶城市串联。',
+            'Cryogenic coastal temperatures allow effortless room-ambient superconducting grids, illuminating the hazy night hemisphere in violet-gold.',
           ),
           biosignature: tx('超导磁通脉冲阵列 + 浓雾穿透型毫米波通信', 'Superconducting magnetic flux grids + mm-wave comms'),
         },
@@ -525,40 +529,44 @@ export const BIOSPHERE_TEMPLATES: Record<Exclude<SolventType, 'none'>, NicheTemp
 
   liquid_co2: {
     solvent: 'liquid_co2',
-    biochemistries: ['silicon_siloxane', 'carbon_water'],
+    biochemistries: ['silicon_siloxane'],
     templates: {
       unicellular: [
         {
-          archetype: tx('超临界 CO₂ 硅氧烷微球', 'Supercritical CO₂ Siloxane Microbes'),
+          biochemistry: 'silicon_siloxane',
+          archetype: tx('液态 CO₂ 硅氧烷微球', 'Liquid CO₂ Siloxane Microbes'),
           ecology: tx(
-            '在 40 倍大气压的银青色超临界二氧化碳海洋中，硅氧烷脂质微球以高压矿物质扩散为生。',
-            'In silvery-teal supercritical CO₂ seas at 40 atm, siloxane micro-spheres catalyze dissolved mineral gradients.',
+            '在受压的银青色液态二氧化碳海洋中，硅氧烷脂质微球以高压矿物质扩散为生。',
+            'In pressurized silvery-teal liquid CO₂ seas, siloxane micro-spheres catalyze dissolved mineral gradients.',
           ),
-          biosignature: tx('超临界液层手性硅氧烷聚合物光谱特征', 'Chiral siloxane polymer spectra in supercritical seas'),
+          biosignature: tx('液态二氧化碳海中的手性硅氧烷光谱特征', 'Chiral siloxane polymer spectra in liquid CO₂ seas'),
         },
       ],
       multicellular: [
         {
+          biochemistry: 'silicon_siloxane',
           archetype: tx('高压晶须海绵与碳酸盐林', 'High-Pressure Crystal Sponges'),
           ecology: tx(
-            '近临界流体的极低黏度让丝状硅基海绵能高效过滤整片海盆，在浅滩形成宛如玻璃森林的闪耀群落。',
-            'Near-zero viscosity supercritical CO₂ feeds shimmering glass-like silica sponge forests across shallow basins.',
+            '液态二氧化碳的低黏度让丝状硅基海绵能高效过滤整片海盆，在浅滩形成宛如玻璃森林的闪耀群落。',
+            'Low-viscosity liquid CO₂ feeds shimmering glass-like silica sponge forests across shallow basins.',
           ),
           biosignature: tx('碳酸盐礁异常同位素分馏 + 荧光硅晶反射', 'Carbonate isotope fractionation + luminescent silica reefs'),
         },
       ],
       macroscopic: [
         {
-          archetype: tx('无浮力边界流体巨鳐', 'Supercritical Fluid Manta-Swarms'),
+          biochemistry: 'silicon_siloxane',
+          archetype: tx('液态碳海流线巨鳐', 'Liquid CO₂ Manta-Swarms'),
           ecology: tx(
-            '在液态与气态几乎融为一体的超临界海岸，流线型硅基巨鳐既能在海中疾驰，也能直接跃入浓密大气滑翔。',
-            'Where liquid CO₂ blurs seamlessly into dense atmosphere, streamlined silicon mantas swim straight out of the sea into the sky.',
+            '硅基巨鳐在液态二氧化碳中疾游，有时跃出海面，在浓密大气中滑翔。',
+            'Streamlined silicon mantas race through liquid CO₂ and breach its surface to glide in the dense air.',
           ),
-          biosignature: tx('跨液-气界面大规模生物湍流与磷光尾迹', 'Trans-critical fluid bioluminescence & turbulence'),
+          biosignature: tx('跨液-气界面大规模生物湍流与磷光尾迹', 'Bioluminescent wakes and turbulence at the sea surface'),
         },
       ],
       sapient: [
         {
+          biochemistry: 'silicon_siloxane',
           archetype: tx('气压钟楼晶语者', 'Barometric Crystal-Singers'),
           ecology: tx(
             '硅基智慧族群利用压电晶体在浓密二氧化碳大气中直接以高频声-电共振交谈，城市由天然生长的石英拱廊构成。',
@@ -569,10 +577,11 @@ export const BIOSPHERE_TEMPLATES: Record<Exclude<SolventType, 'none'>, NicheTemp
       ],
       technological: [
         {
+          biochemistry: 'silicon_siloxane',
           archetype: tx('硅基高压热电帝国', 'High-Pressure Silicon Thermoelectric Civ'),
           ecology: tx(
-            '依托天然超临界流体涡轮，他们无需燃烧化石能源便点亮了整片翡翠青色的夜面巨城。',
-            'Harnessing natural supercritical CO₂ turbines, they power emerald-cyan night-side megacities with effortless thermodynamic grace.',
+            '依托海流驱动的涡轮，他们无需燃烧化石能源便点亮了整片翡翠青色的夜面巨城。',
+            'Harnessing turbines driven by ocean currents, they power emerald-cyan night-side megacities with effortless thermodynamic grace.',
           ),
           biosignature: tx('夜面青绿电致发光城市网 + 轨道激光通信', 'Emerald-cyan night city grids + orbital laser relays'),
         },
@@ -586,10 +595,11 @@ export const BIOSPHERE_TEMPLATES: Record<Exclude<SolventType, 'none'>, NicheTemp
     templates: {
       unicellular: [
         {
+          biochemistry: 'boron_nitrogen',
           archetype: tx('液氮超冷硼氮微晶群', 'Liquid-N₂ Cryo-Borane Microbes'),
           ecology: tx(
-            '在 68 K 的淡紫蓝色液氮浅海中，极低活化能的硼氮键催化着微弱的自由基代谢，一次分裂需要数年。',
-            'In 68 K pale-violet liquid nitrogen seas, ultra-low-barrier boron-nitrogen chemistry divides once every few years.',
+            '在淡紫蓝色的液氮浅海中，极低活化能的硼氮键催化着微弱的自由基代谢，一次分裂需要数年。',
+            'In pale-violet liquid nitrogen seas, ultra-low-barrier boron-nitrogen chemistry divides once every few years.',
           ),
           biosignature: tx('液氮湖面非平衡自由基与氘同位素富集', 'Radical disequilibrium & deuterium enrichment in N₂ lakes'),
         },
@@ -645,8 +655,8 @@ export const BIOSPHERE_TEMPLATES: Record<Exclude<SolventType, 'none'>, NicheTemp
         {
           archetype: tx('高空硫酸云嗜酸气溶胶菌', 'Acidophilic Cloud-Deck Aerosols'),
           ecology: tx(
-            '尽管地表炽热如炼狱，但在 50 公里高空 20°C、1 大气压的云层里，嗜酸菌包裹在耐腐硫壳中随狂风环球漂流。',
-            'While the surface roasts, acid-shielded microbes drift endlessly in the temperate 50 km cloud layer, drinking UV and sulfur.',
+            '地表上方，嗜酸菌栖居在较凉的硫酸云滴里，随高空环流迁移。',
+            'Above the hot surface, acid-tolerant microbes drift with the winds inside cooler sulfuric acid droplets.',
           ),
           biosignature: tx('中层云带神秘紫外吸收斑 + 磷化氢 (PH₃) 异常', 'Unknown UV absorber patches + phosphine (PH₃) anomaly'),
         },
@@ -767,6 +777,7 @@ export const BIOSPHERE_TEMPLATES: Record<Exclude<SolventType, 'none'>, NicheTemp
       ],
       multicellular: [
         {
+          biochemistry: 'silicon_siloxane',
           archetype: tx('赤铜硅晶地衣原野', 'Copper-Silica Crystal Lichens'),
           ecology: tx(
             '无水的荒漠岩原上铺展着如电路板般分形的金属-硅基晶体地衣，靠昼夜巨大温差的热电效应驱动生长。',
@@ -798,6 +809,7 @@ export const BIOSPHERE_TEMPLATES: Record<Exclude<SolventType, 'none'>, NicheTemp
       ],
       technological: [
         {
+          biochemistry: 'silicon_siloxane',
           archetype: tx('无水沙漠光伏机械邦', 'Arid Solar-Lattice Technosphere'),
           ecology: tx(
             '整片大陆铺满漆黑闪耀的光伏硅晶方阵，无需水源的硅基文明将整颗干燥行星化作了高效的星际能量港。',
@@ -872,10 +884,11 @@ export const BIOSPHERE_TEMPLATES: Record<Exclude<SolventType, 'none'>, NicheTemp
     templates: {
       unicellular: [
         {
+          biochemistry: 'silicon_siloxane',
           archetype: tx('熔岩裂隙硅酸盐微晶菌', 'Magma-Crack Silicate Micro-Replicators'),
           ecology: tx(
-            '在 900°C 的凝固玄武岩壳与岩浆交界带，超耐热硅氧链利用热梯度完成自我复制。',
-            'Along 900°C basalt-magma interfaces, hyper-thermophilic siloxane chains self-replicate on volcanic heat gradients.',
+            '在凝固玄武岩壳与岩浆交界带，超耐热硅氧链利用热梯度完成自我复制。',
+            'Along basalt–magma interfaces, hyper-thermophilic siloxane chains self-replicate on volcanic heat gradients.',
           ),
           biosignature: tx('熔岩岸线非随机硅酸盐晶相与异常热导', 'Ordered silicate crystal phases along lava shorelines'),
         },
@@ -892,6 +905,7 @@ export const BIOSPHERE_TEMPLATES: Record<Exclude<SolventType, 'none'>, NicheTemp
       ],
       macroscopic: [
         {
+          biochemistry: 'magneto_plasma',
           archetype: tx('熔核游弋磁晶巨兽', 'Magma-Swimming Magneto-Crystal Beasts'),
           ecology: tx(
             '身披钨硅耐火甲壳的庞大生物在黏稠岩浆海中缓慢翻涌，体表流淌着宛如星火的等离子电弧。',
@@ -902,6 +916,7 @@ export const BIOSPHERE_TEMPLATES: Record<Exclude<SolventType, 'none'>, NicheTemp
       ],
       sapient: [
         {
+          biochemistry: 'silicon_siloxane',
           archetype: tx('锻炉歌谣岩浆智者', 'Caldera-Forge Sapients'),
           ecology: tx(
             '在炽热黑曜石高原上以磁流塑形的硅基智慧体，将火山喷发视为创世节拍，在滚烫世界中创造出耐火雕塑史诗。',
@@ -931,14 +946,15 @@ export const BIOSPHERE_TEMPLATES: Record<Exclude<SolventType, 'none'>, NicheTemp
         {
           archetype: tx('液氨深蓝胺基菌群', 'Liquid-Ammonia Amine Microbes'),
           ecology: tx(
-            '在 -55°C 的宝蓝色液氨浅海中，以氨基键替代羟基的微生物在冰封大陆架上编织出紫蓝色薄膜。',
-            'In -55°C cobalt-blue liquid ammonia seas, amine-bonded microbes weave indigo biofilms across frosty shelves.',
+            '在宝蓝色的液氨浅海中，以氨基键替代羟基的微生物在冰封大陆架上编织出紫蓝色薄膜。',
+            'In cobalt-blue liquid ammonia seas, amine-bonded microbes weave indigo biofilms across frosty shelves.',
           ),
           biosignature: tx('NH₃/N₂ 异常化学循环 + 紫蓝生物反照峰', 'NH₃/N₂ disequilibrium + indigo pigment reflectance'),
         },
       ],
       multicellular: [
         {
+          biochemistry: 'boron_nitrogen',
           archetype: tx('氨海羽状珊瑚塔', 'Ammonia-Sea Plume Corals'),
           ecology: tx(
             '低密度的液氨海洋让硼氮聚合物骨骼长出十余米高的半透明羽状晶塔，随寒风掀起靛青色浪花。',
@@ -987,10 +1003,11 @@ export const BIOSPHERE_TEMPLATES: Record<Exclude<SolventType, 'none'>, NicheTemp
     templates: {
       unicellular: [
         {
+          biochemistry: 'silicon_siloxane',
           archetype: tx('超临界胶束压力微球', 'Supercritical Micelle Extremophiles'),
           ecology: tx(
-            '在 180 倍大气压、390°C 的超临界流体海洋中，没有液面也没有气泡——耐高压硅氧胶束微生物在零表面张力的迷雾海水中肆意扩散。',
-            'At 180 atm and 390°C, sea blurs into sky with zero surface tension; hyperbaric siloxane micelles bloom throughout the glowing supercritical continuum.',
+            '在超临界流体层中，气体和液体之间的界面已经消失——耐高压硅氧胶束微生物在零表面张力的迷雾海水中肆意扩散。',
+            'In the supercritical layer the liquid–gas boundary disappears; hyperbaric siloxane micelles bloom throughout the glowing supercritical continuum.',
           ),
           biosignature: tx('超临界边界异常有机胶束散射 + 荧光翠绿雾层', 'Anomalous micelle scattering + opalescent emerald haze'),
         },

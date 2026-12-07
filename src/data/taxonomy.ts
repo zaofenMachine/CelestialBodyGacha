@@ -557,6 +557,7 @@ const hole: EpochLine[] = [
 
 function epochs(track: EpochLine[], temperature: number[], radius: number[], light: number[]): TimeSliceInfo[] {
   const sample = (values: number[], i: number) => {
+    if (i === 15) return values[3];
     const t = i / 5,
       j = Math.min(2, Math.floor(t));
     return values[j] + (values[j + 1] - values[j]) * (t - j);
@@ -577,7 +578,7 @@ const tracks = {
   gas_giant: epochs(giant, [2.6, 1.14, 0.96, 0.65], [1.6, 1.12, 0.98, 0.92], [80, 2, 0.9, 0.16]),
   star: epochs(stellar, [0.8, 0.98, 1.03, 1.08], [1.5, 0.9, 1.04, 1.3], [0.8, 0.78, 1.16, 2]),
   compact: epochs(remnant, [2.5, 1.2, 0.9, 0.35], [1.04, 1, 1, 0.99], [40, 2, 0.7, 0.02]),
-  black_hole: epochs(hole, [0.8, 1.4, 0.95, 0.12], [0.88, 0.97, 1, 1.03], [0.55, 1.9, 0.9, 0.0001]),
+  black_hole: epochs(hole, [0.8, 1.4, 0.95, 0.12], [0.88, 0.97, 1, 1.03], [0.55, 1.9, 0.9, 1e-20]),
 };
 function variant(base: TimeSliceInfo[], index: number, line: EpochLine) {
   return base.map((s, i) =>

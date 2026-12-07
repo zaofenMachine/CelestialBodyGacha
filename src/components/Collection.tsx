@@ -1,3 +1,4 @@
+import { displayScore } from '../core/scoring';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
@@ -742,7 +743,7 @@ function CollectionTile({ rec, lang }: { rec: CompactCardRecord; lang: Language 
               {pickText(SUBTYPE_MAP[body.subtype].name, lang)}
             </span>
             <span className="font-mono-sci text-xs font-bold" style={{ color: rColor }}>
-              {Math.round(body.score)}
+              {displayScore(body.score)}
             </span>
           </div>
         </div>

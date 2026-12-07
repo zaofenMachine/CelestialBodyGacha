@@ -1,6 +1,7 @@
 import type {
   AnomalyTag,
   AtmosphereDetail,
+  ChemicalComponent,
   BiosphereProfile,
   CelestialCategory,
   CelestialSubtypeId,
@@ -116,8 +117,8 @@ export function calculateSurvival(
       clamp(120 / Math.max(60, atm), 0.5, 2.5),
       '超临界流体压溃',
       'Supercritical fluid crush',
-      `没有海平面也没有天空——在 ${formatAtm(Math.max(85, atm))} 的虹彩超临界流体中，你的舱体瞬间被压缩成一粒发光结晶，周围正有跨相态巨兽优雅游过。`,
-      `With no boundary between sea and sky, ${formatAtm(Math.max(85, atm))} of iridescent supercritical fluid crushes your suit into a glowing crystal while trans-critical leviathans glide past.`,
+      `没有海平面也没有天空——在 ${formatAtm(atm)} 的虹彩超临界流体中，你的舱体瞬间被压缩成一粒发光结晶，周围正有跨相态巨兽优雅游过。`,
+      `With no boundary between sea and sky, ${formatAtm(atm)} of iridescent supercritical fluid crushes your suit into a glowing crystal while trans-critical leviathans glide past.`,
     );
   }
   if (biosphere.complexity === 'technological' && biosphere.civStatus === 'active') {
@@ -287,6 +288,9 @@ function calculateBaseSurvival(
     );
 
   // 3. Immediate lethal thermal / crushing / radiation hazards
+  if (p.surfaceTempK >= 850 && ocean && ocean.composition[0]?.formula !== 'SiO₂')
+    return assessment('seconds', 0.4, '高温热辐射', 'Radiant heat',
+      '表层热辐射在接触地面前就会破坏防护。', 'Radiant heat overwhelms protection before contact.');
   if (p.surfaceTempK >= 850 || (has('magma_lock') && p.surfaceTempK > 650))
     return assessment(
       'seconds',
@@ -302,10 +306,10 @@ function calculateBaseSurvival(
     return assessment(
       'seconds',
       clamp(140 / Math.max(70, atm), 0.6, 2.5),
-      '超临界高压压溃',
-      'Supercritical barotrauma',
-      `地表大气压高达 ${formatAtm(atm)}，超临界致密流体瞬间压垮肺部与护甲，连呼救信号都传不出去。`,
-      `Surface pressure reaches ${formatAtm(atm)}. Dense supercritical fluid crushes lungs and suit within seconds.`,
+      scPct > 5 ? '超临界高压压溃' : '高压压溃',
+      scPct > 5 ? 'Supercritical barotrauma' : 'High-pressure barotrauma',
+      `地表大气压高达 ${formatAtm(atm)}，外部高压足以压垮呼吸系统与护甲，连呼救信号都传不出去。`,
+      `Surface pressure reaches ${formatAtm(atm)}. The pressure can crush lungs and suit within seconds.`,
     );
 
   if (p.surfaceGravityG > 12 || atm > 22)
@@ -355,14 +359,15 @@ function calculateBaseSurvival(
 
   // 5. Severe immediate thermal exposure (cryogenic or oven > 480 K, kills in <= 2 min)
   if (p.surfaceTempK < 175) {
-    const skyTag = gasPercent(atmo, 'CH₄') > 2 ? '氮-甲烷' : gasPercent(atmo, 'NH₃') > 2 ? '氮-氨' : '极寒氮气';
+    const primary = atmo?.composition.reduce<ChemicalComponent | undefined>((largest, gas) => !largest || gas.percent > largest.percent ? gas : largest, undefined);
+    const sky = primary ? tx('以' + primary.name.zh + '为主的大气', primary.name.en.toLowerCase() + '-dominated air') : tx('当地大气', 'the local atmosphere');
     return assessment(
       'minutes',
       clamp(75 + (p.surfaceTempK / 175) * 65, 65, 145),
-      '极寒冻伤与缺氧',
+      '极寒暴露',
       'Cryogenic exposure',
-      `${Math.round(p.surfaceTempK - 273)}°C 的${skyTag}大气（${formatAtm(atm)}）既无氧气又瞬间夺走体温，这里的坚冰硬如花岗岩。`,
-      `At ${Math.round(p.surfaceTempK - 273)}°C in ${formatAtm(atm)} of anoxic cryogenic air, frostbite and hypoxia strike together.`,
+      `${Math.round(p.surfaceTempK - 273.15)}°C，${sky.zh}（${formatAtm(atm)}）会迅速造成冻伤和失温。`,
+      `At ${Math.round(p.surfaceTempK - 273.15)}°C in ${formatAtm(atm)} of ${sky.en}, severe cold drives rapid frostbite and heat loss.`,
     );
   }
 
@@ -372,8 +377,8 @@ function calculateBaseSurvival(
       clamp(18000 / (p.surfaceTempK - 320), 8, 115),
       '致命热负荷',
       'Heat stress',
-      `地表温度 ${Math.round(p.surfaceTempK - 273)}°C（气压 ${formatAtm(atm)}），散热追不上吸热，阴影也救不了体温。`,
-      `At ${Math.round(p.surfaceTempK - 273)}°C (${formatAtm(atm)}), heat arrives faster than your body can shed it even in the shade.`,
+      `地表温度 ${Math.round(p.surfaceTempK - 273.15)}°C（气压 ${formatAtm(atm)}），散热追不上吸热，阴影也救不了体温。`,
+      `At ${Math.round(p.surfaceTempK - 273.15)}°C (${formatAtm(atm)}), heat arrives faster than your body can shed it even in the shade.`,
     );
 
   // 6. Real Atmospheric Chemistry & Partial Pressure Physics (checked BEFORE slower heat/radiation!)
@@ -448,8 +453,8 @@ function calculateBaseSurvival(
         clamp(18000 / (p.surfaceTempK - 320), 110, 480),
         '致命热负荷',
         'Heat stress',
-        `地表温度 ${Math.round(p.surfaceTempK - 273)}°C（气压 ${formatAtm(atm)}），散热追不上吸热，阴影也救不了体温。`,
-        `At ${Math.round(p.surfaceTempK - 273)}°C (${formatAtm(atm)}), heat arrives faster than your body can shed it even in the shade.`,
+        `地表温度 ${Math.round(p.surfaceTempK - 273.15)}°C（气压 ${formatAtm(atm)}），散热追不上吸热，阴影也救不了体温。`,
+        `At ${Math.round(p.surfaceTempK - 273.15)}°C (${formatAtm(atm)}), heat arrives faster than your body can shed it even in the shade.`,
       );
 
     // 6e. High-pressure hyperoxia / nitrogen narcosis (atm > 4.5 or pO2 > 1.35 atm)
@@ -506,8 +511,8 @@ function calculateBaseSurvival(
         hrs * 3600,
         '可呼吸极寒荒野',
         'Breathable sub-zero cold',
-        `空气可呼吸（${formatAtm(atm)} · O₂ ${o2Pct.toFixed(1)}%），但 ${Math.round(p.surfaceTempK - 273)}°C 的严寒会在数小时内引发严重失温。`,
-        `The ${formatAtm(atm)} sky (${o2Pct.toFixed(1)}% O₂) is breathable, but ${Math.round(p.surfaceTempK - 273)}°C exposure causes lethal hypothermia within hours.`,
+        `空气可呼吸（${formatAtm(atm)} · O₂ ${o2Pct.toFixed(1)}%），但 ${Math.round(p.surfaceTempK - 273.15)}°C 的严寒会在数小时内引发严重失温。`,
+        `The ${formatAtm(atm)} sky (${o2Pct.toFixed(1)}% O₂) is breathable, but ${Math.round(p.surfaceTempK - 273.15)}°C exposure causes lethal hypothermia within hours.`,
       );
     }
 
@@ -525,8 +530,8 @@ function calculateBaseSurvival(
         years * 31557600,
         '可裸呼吸宜居家园',
         'Breathable shirtsleeve world',
-        `${formatAtm(atm)} 含氧大气（O₂ ${o2Pct.toFixed(1)}%）、地表 ${Math.round(p.surfaceTempK - 273)}°C、${p.surfaceGravityG.toFixed(2)}g 重力且拥有液态水海——可以直接摘下头盔深呼吸，开启长达数十年的新生活！`,
-        `${formatAtm(atm)} oxygenated air (${o2Pct.toFixed(1)}% O₂), ${Math.round(p.surfaceTempK - 273)}°C, ${p.surfaceGravityG.toFixed(2)}g, and liquid water—you can take your helmet off and live here for decades.`,
+        `${formatAtm(atm)} 含氧大气（O₂ ${o2Pct.toFixed(1)}%）、地表 ${Math.round(p.surfaceTempK - 273.15)}°C、${p.surfaceGravityG.toFixed(2)}g 重力且拥有液态水海——可以直接摘下头盔深呼吸，开启长达数十年的新生活！`,
+        `${formatAtm(atm)} oxygenated air (${o2Pct.toFixed(1)}% O₂), ${Math.round(p.surfaceTempK - 273.15)}°C, ${p.surfaceGravityG.toFixed(2)}g, and liquid water—you can take your helmet off and live here for decades.`,
       );
     }
 
@@ -547,8 +552,8 @@ function calculateBaseSurvival(
       days * 86400,
       '可呼吸的严酷宜居地',
       'Breathable frontier world',
-      `${formatAtm(atm)} 含氧大气（O₂ ${o2Pct.toFixed(1)}%）允许短时裸呼吸，但受限于温度（${Math.round(p.surfaceTempK - 273)}°C）或重力（${p.surfaceGravityG.toFixed(2)}g），需要营地庇护。`,
-      `Breathable ${formatAtm(atm)} air (${o2Pct.toFixed(1)}% O₂) supports outdoor survival, though ${Math.round(p.surfaceTempK - 273)}°C weather and ${p.surfaceGravityG.toFixed(2)}g gravity demand shelter.`,
+      `${formatAtm(atm)} 含氧大气（O₂ ${o2Pct.toFixed(1)}%）允许短时裸呼吸，但受限于温度（${Math.round(p.surfaceTempK - 273.15)}°C）或重力（${p.surfaceGravityG.toFixed(2)}g），需要营地庇护。`,
+      `Breathable ${formatAtm(atm)} air (${o2Pct.toFixed(1)}% O₂) supports outdoor survival, though ${Math.round(p.surfaceTempK - 273.15)}°C weather and ${p.surfaceGravityG.toFixed(2)}g gravity demand shelter.`,
     );
   }
 

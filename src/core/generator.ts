@@ -11,18 +11,25 @@ import type {
   Rarity,
   TimeSliceInfo,
   VisualParams,
+  SolventType,
+  OrbitalDetail,
 } from '../types/celestial';
 import { RARITY_ORDER } from '../types/celestial';
 import { CIVILIZATION_SPARKS, PHYSICAL_ANOMALIES, type AnomalyDefinition } from '../data/anomalies';
 import { REAL_CATALOG, REAL_CATALOG_MAP, type RealCatalogEntry } from '../data/realCatalog';
 import { FICTIONAL_CATALOG, FICTIONAL_CATALOG_MAP } from '../data/fictionalCatalog';
 import { SOLVENT_LABELS } from '../data/biosphere';
-import { effectiveSolvent, generateBiosphere, inferCandidateSolvent, STERILE_BIOSPHERE } from './biosphere';
+import { generateEnvironment, inferCandidateSolvent, STERILE_BIOSPHERE } from './biosphere';
+import { resolveSurfaceHabitat, supportsMagmaSea } from './surfacePhase';
 import {
   generateAtmosphereDetail,
   generateCompanionSystem,
   generateOceanDetail,
   generateOrbitalDetail,
+  constrainMoons,
+  escapeSpeedKmS,
+  minimumSpinHours,
+  type OrbitReference,
   REAL_SOLAR_TEXTURES,
   selectRingGeometry,
 } from './planetaryData';
@@ -197,6 +204,23 @@ function sampleReference(d: SubtypeDefinition, rng: RandomSource): PrimaryPhysic
   };
 }
 
+function proceduralReference(d: SubtypeDefinition, hi: number, lo: number): PrimaryPhysics {
+  const base = sampleReference(d, createRng((hi & 0xfff000ff) >>> 0, lo, 0xface));
+  // Twelve address bits resolve neighbours within a structural survey field.
+  // They retain independent photometry, spin, distance, names and shader seeds.
+  const detail = createRng(hi, lo, 0x5eed);
+  base.distanceLy = clamp(base.distanceLy * randRange(detail, 0.97, 1.03), ...d.distanceLyRange);
+  if (d.category !== 'black_hole') {
+    base.surfaceTempK = clamp(base.surfaceTempK * randRange(detail, 0.99, 1.01), ...d.tempKRange);
+    base.rotationPeriodHours = clamp(
+      base.rotationPeriodHours * randRange(detail, 0.98, 1.02),
+      ...d.spinHoursRange,
+    );
+    base.luminositySolar = thermal(base.radiusKm, base.surfaceTempK);
+  }
+  return base;
+}
+
 function modifiers(d: SubtypeDefinition, progress: number) {
   const n = clamp(progress) * 15,
     left = Math.floor(n),
@@ -211,6 +235,14 @@ function modifiers(d: SubtypeDefinition, progress: number) {
 }
 type Modifiers = Pick<TimeSliceInfo, 'tempMultiplier' | 'radiusMultiplier' | 'luminosityMultiplier'>;
 const unity: Modifiers = { tempMultiplier: 1, radiusMultiplier: 1, luminosityMultiplier: 1 };
+const orbitTrackBounds = new Map(SUBTYPES.map(d => [d.id, {
+  cold: Math.min(1, ...d.timeSlices.map(stage => stage.tempMultiplier)),
+  radius: Math.max(...d.timeSlices.map(stage => stage.radiusMultiplier)),
+}]));
+const dwarfTemperatures: Partial<Record<CelestialSubtypeId, readonly [number, number]>> = {
+  red_dwarf_m: [2200, 3700], orange_dwarf_k: [3700, 5200], yellow_dwarf_g: [5200, 6000], white_main_seq_af: [6000, 10000],
+};
+
 function evolve(
   base: PrimaryPhysics,
   d: SubtypeDefinition,
@@ -218,11 +250,18 @@ function evolve(
   from: Modifiers,
   ageGyr: number,
   realId?: number,
+  mainSequence = false,
 ) {
   const t = to.tempMultiplier / from.tempMultiplier,
     r = to.radiusMultiplier / from.radiusMultiplier;
-  const temp = base.surfaceTempK * t,
-    hole = d.category === 'black_hole';
+  const unconstrainedTemp = base.surfaceTempK * t;
+  let temp = unconstrainedTemp;
+  if (mainSequence) {
+    const band = dwarfTemperatures[d.id];
+    if (band) temp = clamp(temp, band[0], band[1] - 0.001);
+  }
+  const hole = d.category === 'black_hole';
+  const thermalRatio = temp === unconstrainedTemp ? t : temp / base.surfaceTempK;
   const surface = d.category === 'terrestrial' || d.category === 'small_body';
   let spectralClass = base.spectralClass;
   if (d.id === 'brown_dwarf') {
@@ -239,7 +278,7 @@ function evolve(
       surfaceTempK: temp,
       massKg: hole ? base.massKg * r : base.massKg,
       luminositySolar:
-        base.luminositySolar * (hole ? to.luminosityMultiplier / from.luminosityMultiplier : r * r * t ** 4),
+        base.luminositySolar * (hole ? to.luminosityMultiplier / from.luminosityMultiplier : r * r * thermalRatio ** 4),
       rotationPeriodHours: base.rotationPeriodHours * (hole ? r : r * r),
       magneticFieldTesla: base.magneticFieldTesla / (r * r),
       atmosphereAtm: base.atmosphereAtm * (surface ? clamp(t, 0.1, 5) / (r * r) : 1),
@@ -257,13 +296,25 @@ function evolve(
 }
 
 function ageAtSlice(d: SubtypeDefinition, life: number, i: number) {
-  if (i === 1 && d.category === 'terrestrial') return Math.min(life, 0.012);
+  if (d.category === 'terrestrial' && i <= 1) {
+    const young = Math.min(0.012, life / 15);
+    return i === 1 ? young : Math.min(life * 0.0001, young / 2);
+  }
   if (i === 15 && d.id === 'hot_jupiter') return Math.max(0, life - 3 / 365.25e9);
   if (i === 15 && ['red_supergiant', 'blue_giant_ob', 'blue_supergiant'].includes(d.id))
     return Math.max(0, life - 420 / 1e9);
   // Accretion episodes and cooling sequences can finish long before evaporation.
   const span = d.category === 'black_hole' ? Math.min(life, 12) : life;
   return span * lerp(0.0001, 0.999, i / 15);
+}
+function phaseAtAge(d: SubtypeDefinition, life: number, age: number): number {
+  let left = ageAtSlice(d, life, 0);
+  for (let i = 1; i < 16; i++) {
+    const right = ageAtSlice(d, life, i);
+    if (age <= right) return (i - 1 + clamp((age - left) / (right - left))) / 15;
+    left = right;
+  }
+  return 1;
 }
 function ageText(age: number) {
   if (age < 0.001) return tx((age * 1e9).toFixed(0) + ' 年', (age * 1e9).toFixed(0) + ' yr');
@@ -330,6 +381,8 @@ export function computeVisualParams(
   anomalies: readonly AnomalyTag[] = [],
   biosphere: BiosphereProfile = STERILE_BIOSPHERE,
   realCatalogId?: number,
+  resolvedSolvent?: SolventType,
+  authored = realCatalogId !== undefined,
 ): VisualParams {
   const d = SUBTYPE_MAP[subtype],
     c = d.category,
@@ -361,15 +414,11 @@ export function computeVisualParams(
   const atmo = clamp(log10(1 + pressure * 12) * 0.62, 0, 1.35);
   const primary = stellar ? blackbodyRgb(t) : paint(d.basePrimary);
 
-  const candidateSolvent = inferCandidateSolvent(
-    c,
-    subtype,
-    physics,
-    randFloat(createRng(seedHi ^ 0x5b105f37, seedLo, 0x71fe)),
-    realCatalogId !== undefined,
-    realCatalogId,
-  );
-  const effSolvent = effectiveSolvent(biosphere, candidateSolvent);
+  // Standalone render callers can supply only a visual seed or a known biosphere.
+  // The normal generation path passes the already-resolved environment.
+  const effSolvent = resolvedSolvent ?? (biosphere.solvent === 'none'
+    ? inferCandidateSolvent(c, subtype, physics, randFloat(createRng(seedHi ^ 0x5b105f37, seedLo, 0x71fe)), realCatalogId !== undefined, realCatalogId)
+    : authored ? biosphere.solvent : resolveSurfaceHabitat(c, subtype, physics, biosphere.solvent));
   const solventMeta = SOLVENT_LABELS[effSolvent];
   const isSupercritical = effSolvent === 'supercritical_ocean';
   const hasExoticSurfaceSea =
@@ -382,7 +431,7 @@ export function computeVisualParams(
   const hasWaterSea =
     solid &&
     effSolvent === 'liquid_water' &&
-    ((subtype === 'ocean_world' && t >= 235 && t < 420) ||
+    (!authored || (subtype === 'ocean_world' && t >= 235 && t < 420) ||
       (pressure > 0.006 && t > 245 && t < 375) ||
       (biosphere.hasLife && biosphere.solvent === 'liquid_water' && t >= 235 && t < 420));
 
@@ -394,12 +443,14 @@ export function computeVisualParams(
         ? subtype === 'ocean_world'
           ? 0.92
           : clamp(Math.max(0.34, physics.esi * 0.76))
-        : solid && subtype === 'ice_moon' && t >= 84 && t <= 118 && pressure >= 0.5
+        : authored && solid && subtype === 'ice_moon' && t >= 84 && t <= 118 && pressure >= 0.5
           ? 0.36
           : 0;
 
   // NEVER render glowing magma lava fissures on a world that carries a surface liquid/supercritical ocean!
-  const lavaLevel = solid && !isSupercritical && oceanLevel < 0.08 ? clamp((t - 830) / 700) : 0;
+  const vaporized = !authored && solid && t >= 1200 && !supportsMagmaSea(t, pressure);
+  const hasMelt = authored ? t > 830 : effSolvent === 'magma_silicate';
+  const lavaLevel = solid && hasMelt && !vaporized && !isSupercritical && oceanLevel < 0.08 ? clamp((t - 830) / 700) : 0;
   const iceLevel = solid || small ? clamp((265 - t) / 100) : 0;
 
   // Choose SpaceEngineG geological biome style
@@ -407,7 +458,7 @@ export function computeVisualParams(
   if (solid) {
     if (isSupercritical || hasExoticSurfaceSea) biomeStyle = 'exotic_sea';
     else if (subtype === 'ocean_world' && t < 235) biomeStyle = 'ice';
-    else if (subtype === 'lava_world' || lavaLevel > 0.35) biomeStyle = 'lava';
+    else if (!vaporized && ((authored && subtype === 'lava_world') || lavaLevel > 0.35)) biomeStyle = 'lava';
     else if (subtype === 'eyeball_planet') biomeStyle = 'eyeball';
     else if (subtype === 'ice_moon' || (iceLevel > 0.68 && oceanLevel < 0.25)) biomeStyle = 'ice';
     else if (oceanLevel > 0.25 || subtype === 'temperate_terrestrial' || subtype === 'ocean_world')
@@ -530,7 +581,7 @@ export function computeVisualParams(
     surfaceTempK: t,
     jetIntensity: compact ? randRange(rng, 0.55, 1) : hole ? 0.32 : 0,
     dipoleIntensity: compact ? clamp(0.3 + log10(1 + physics.magneticFieldTesla) / 16) : 0,
-    accretionIntensity: hole ? clamp(0.13 + log10(1 + physics.luminositySolar) / 16) : 0,
+    accretionIntensity: hole && (authored || physics.luminositySolar > Math.max(1, physics.massSolar) * 1e-12) ? clamp(0.13 + log10(1 + physics.luminositySolar) / 16) : 0,
     dopplerStrength: hole ? randRange(rng, 0.55, 0.97) : 0,
     seedFloat: rng() * 1000,
     biomeStyle,
@@ -559,6 +610,21 @@ export function computeVisualParams(
   };
 }
 
+function constrainRotation(p: PhysicsData, category: CelestialCategory, orbit: OrbitalDetail) {
+  if (orbit.synchronousRotationHours !== undefined) p.rotationPeriodHours = orbit.synchronousRotationHours;
+  else if (category !== 'black_hole' && category !== 'small_body')
+    p.rotationPeriodHours = Math.max(p.rotationPeriodHours, significant(minimumSpinHours(p.massKg, p.radiusKm)));
+}
+
+function constrainRingExtent(visual: VisualParams, orbit: OrbitalDetail, p: PhysicsData) {
+  if (!visual.hasRings || orbit.stableSatelliteOuterKm === undefined) return;
+  visual.ringOuter = Math.min(visual.ringOuter, orbit.stableSatelliteOuterKm / p.radiusKm);
+  if (visual.ringOuter < visual.ringInner + 0.08) {
+    visual.hasRings = false;
+    visual.ringDensity = 0;
+  }
+}
+
 /** customName is the optional local display alias stored with a collection record. */
 export function generateBodyFromIdentity(params: BodyIdentity & { customName?: string }): CelestialBody {
   const { isReal, isFictional, timeSliceIndex: i } = params,
@@ -579,8 +645,7 @@ export function generateBodyFromIdentity(params: BodyIdentity & { customName?: s
   const catalog = real ?? fictional;
   const d = catalog ? SUBTYPE_MAP[catalog.subtype] : strata[hi & 255];
   const hex = idHex(hi, lo),
-    number = seedInteger(hi, lo),
-    rng = createRng((hi & 0xfff000ff) >>> 0, lo, 0xface);
+    number = seedInteger(hi, lo);
   const proceduralIdentity = catalog ? null : generateProceduralIdentityName(hi, lo, d.category, d.id);
   const name = params.customName?.trim()
     ? tx(params.customName, params.customName)
@@ -588,6 +653,7 @@ export function generateBodyFromIdentity(params: BodyIdentity & { customName?: s
       ? { ...catalog.name }
       : proceduralIdentity!.name;
   let physics: PhysicsData, timeSlice: TimeSliceInfo;
+  let reference: OrbitReference | undefined;
   if (catalog) {
     // Epoch zero is the published reference. Subsequent archival slices model a
     // short interval near it; the scrubber spans the entire evolutionary track.
@@ -647,21 +713,15 @@ export function generateBodyFromIdentity(params: BodyIdentity & { customName?: s
       );
     }
   } else {
-    const base = sampleReference(d, rng),
+    const base = proceduralReference(d, hi, lo),
       stage = d.timeSlices[i];
-    // Twelve address bits resolve neighbours within a structural survey field.
-    // They retain independent photometry, spin, distance, names and shader seeds.
-    const detail = createRng(hi, lo, 0x5eed);
-    base.distanceLy = clamp(base.distanceLy * randRange(detail, 0.97, 1.03), ...d.distanceLyRange);
-    if (d.category !== 'black_hole') {
-      base.surfaceTempK = clamp(base.surfaceTempK * randRange(detail, 0.99, 1.01), ...d.tempKRange);
-      base.rotationPeriodHours = clamp(
-        base.rotationPeriodHours * randRange(detail, 0.98, 1.02),
-        ...d.spinHoursRange,
-      );
-      base.luminositySolar = thermal(base.radiusKm, base.surfaceTempK);
-    }
-    physics = evolve(base, d, stage, unity, ageAtSlice(d, base.totalLifespanGyr, i));
+    // Use the same external heating budget and clearance at every encoded epoch.
+    const bounds = orbitTrackBounds.get(d.id)!;
+    const irradiationTempK = base.surfaceTempK * bounds.cold;
+    const maxRadiusKm = base.radiusKm * bounds.radius;
+    reference = { irradiationTempK, maxRadiusKm, wandering: irradiationTempK < 150 &&
+      d.id !== 'ice_moon' && d.id !== 'eyeball_planet' && d.id !== 'hot_jupiter' && createRng(hi, lo, 0x726f6775)() < 0.012 };
+    physics = evolve(base, d, stage, unity, ageAtSlice(d, base.totalLifespanGyr, i), undefined, i >= 3);
     const age = ageText(physics.ageGyr);
     const ageLabel =
       physics.ageGyr > 13.8
@@ -672,26 +732,55 @@ export function generateBodyFromIdentity(params: BodyIdentity & { customName?: s
       stageLabel: { ...stage.stageLabel },
       narrative: { ...stage.narrative },
       cosmicMomentLabel: ageLabel,
+      ...(physics.ageGyr > 13.8 ? { futureProjection: true } : {}),
     };
+    if (i === 1 && d.category === 'terrestrial' && physics.ageGyr !== 0.012) {
+      timeSlice.narrative = tx('形成约 ' + age.zh + '，撞击余热仍影响地表。', 'At about ' + age.en + ', impact heat still affects the young surface.');
+    }
     if (i === 8 && d.category === 'star' && d.id.includes('dwarf') && d.id !== 'white_dwarf')
       timeSlice.narrative = tx(
         '主序中年，已平静燃烧 ' + age.zh + '。',
         'At mid-main sequence, it has burned steadily for ' + age.en + '.',
       );
   }
-  const anomalies = catalog
+  let anomalies = catalog
     ? structuredClone(real?.specialAnomalies ?? fictional?.anomalies ?? [])
     : discover(d, physics, lo, i);
-  const observed = { seedHi: hi, seedLo: lo, category: d.category, subtype: d.id, physics, isReal, realCatalogId: real?.catalogId };
-  const baseCompanions = fictional?.companions ? structuredClone(fictional.companions) : generateCompanionSystem(observed);
-  const orbitalDetail = generateOrbitalDetail({ ...observed, companions: baseCompanions, anomalies });
+  const observed = { seedHi: hi, seedLo: lo, category: d.category, subtype: d.id, physics, isReal, isFictional, realCatalogId: real?.catalogId };
+  let baseCompanions = fictional?.companions ? structuredClone(fictional.companions) : generateCompanionSystem(observed);
+  const orbitalDetail = generateOrbitalDetail({ ...observed, companions: baseCompanions, anomalies, reference });
   if (fictional?.orbitalDetail) Object.assign(orbitalDetail, structuredClone(fictional.orbitalDetail));
-  if (!catalog && orbitalDetail.synchronousRotationHours !== undefined)
-    physics.rotationPeriodHours = orbitalDetail.synchronousRotationHours;
-  const biosphere = fictional ? structuredClone(fictional.biosphere) : generateBiosphere({
-    ...observed, timeSliceIndex: i,
+  if (!catalog) constrainRotation(physics, d.category, orbitalDetail);
+  if (!catalog) baseCompanions = constrainMoons(baseCompanions, orbitalDetail, physics);
+  const { biosphere, solvent: candidateSolvent } = generateEnvironment({
+    ...observed, timeSliceIndex: i, authoredBiosphere: fictional && structuredClone(fictional.biosphere),
     hasCivilizationSparkAnomaly: anomalies.some((a) => a.isCivilization),
   });
+  const visual = computeVisualParams(physics, d.id, hi, lo, catalog?.visualOverrides, anomalies,
+    biosphere, real?.catalogId, candidateSolvent, Boolean(catalog));
+  const atmosphereDetail = fictional?.atmosphereDetail ? structuredClone(fictional.atmosphereDetail)
+    : generateAtmosphereDetail({ ...observed, biosphere, candidateSolvent });
+  const oceanDetail = fictional?.oceanDetail ? structuredClone(fictional.oceanDetail)
+    : generateOceanDetail({ ...observed, biosphere, candidateSolvent, oceanLevelVisual: visual.oceanLevel });
+  if (!catalog) {
+    constrainRingExtent(visual, orbitalDetail, physics);
+    anomalies = anomalies.filter(tag => {
+      switch (tag.id) {
+        case 'magma_lock': return orbitalDetail.synchronousRotationHours !== undefined && !oceanDetail.isSubsurface && oceanDetail.composition[0]?.formula === 'SiO₂';
+        case 'subglacial': return oceanDetail.hasOcean && oceanDetail.isSubsurface;
+        case 'rogue_dark': return orbitalDetail.kind === 'rogue';
+        case 'ring_spokes':
+        case 'tidal_stream': return visual.hasRings;
+        case 'ice_jets': return visual.iceLevel > 0;
+        case 'doppler_disk':
+        case 'tidal_flare': return visual.accretionIntensity > 0;
+        case 'vent_replicators': return oceanDetail.hasOcean && oceanDetail.isSubsurface;
+        case 'night_gardens': return orbitalDetail.synchronousRotationHours !== undefined;
+        case 'terminator': return orbitalDetail.synchronousRotationHours !== undefined && visual.iceLevel > 0;
+        default: return true;
+      }
+    });
+  }
   const result = computeCelestialScore(physics, {
     category: d.category,
     subtype: d.id,
@@ -703,19 +792,6 @@ export function generateBodyFromIdentity(params: BodyIdentity & { customName?: s
     shockPressureGPa: real?.shockPressureGPa,
     peakPowerWatts: real?.peakPowerWatts ?? fictional?.peakPowerWatts,
   });
-  const visual = computeVisualParams(physics, d.id, hi, lo, catalog?.visualOverrides, anomalies, biosphere, real?.catalogId);
-  const candidateSolvent = inferCandidateSolvent(
-    d.category,
-    d.id,
-    physics,
-    randFloat(createRng(hi ^ 0x5b105f37, lo, 0x71fe)),
-    isReal,
-    real?.catalogId,
-  );
-  const atmosphereDetail = fictional?.atmosphereDetail ? structuredClone(fictional.atmosphereDetail)
-    : generateAtmosphereDetail({ ...observed, biosphere, candidateSolvent });
-  const oceanDetail = fictional?.oceanDetail ? structuredClone(fictional.oceanDetail)
-    : generateOceanDetail({ ...observed, biosphere, candidateSolvent, oceanLevelVisual: visual.oceanLevel });
   const companions =
     !fictional?.companions && biosphere.solvent === 'stellar_megastructure'
       ? {
@@ -726,7 +802,8 @@ export function generateBodyFromIdentity(params: BodyIdentity & { customName?: s
           ),
         }
       : baseCompanions;
-  if (orbitalDetail.kind !== 'stellar_hz' && fictional?.visualOverrides.axialTilt === undefined)
+  if (isReal && visual.hasRings) visual.ringTilt = 0;
+  if ((!catalog || orbitalDetail.kind !== 'stellar_hz') && fictional?.visualOverrides.axialTilt === undefined)
     visual.axialTilt = orbitalDetail.axialTiltDeg * Math.PI / 180;
   return {
     uid: (real ? 'R' : fictional ? 'F' : 'P') + '-' + hex + '-' + i,
@@ -792,15 +869,6 @@ export function generateNamingPackBody(promptText: string): CelestialBody {
 export function previewBodyAtEvolutionProgress(body: CelestialBody, progress01: number) {
   const progress = clamp(Number.isFinite(progress01) ? progress01 : body.physics.lifeProgress);
   const identity = body.isFictional ? { isFictional: true, fictionalCatalogId: body.fictionalCatalogId } : {};
-  if (progress === body.physics.lifeProgress)
-    return structuredClone({
-      ...identity,
-      physics: body.physics,
-      visual: body.visual,
-      survival: body.survival,
-      orbitalDetail: body.orbitalDetail,
-      stageLabel: body.timeSlice.stageLabel,
-    });
   const d = SUBTYPE_MAP[body.subtype];
   const fictional = body.isFictional ? FICTIONAL_CATALOG_MAP.get(body.fictionalCatalogId!) : undefined;
   const catalog = body.isReal ? REAL_CATALOG_MAP.get(body.realCatalogId!) : fictional;
@@ -810,22 +878,39 @@ export function previewBodyAtEvolutionProgress(body: CelestialBody, progress01: 
       ? 0.5
       : observed
     : body.timeSliceIndex / 15;
-  const phase =
+  const phase = !catalog ? phaseAtAge(d, body.physics.totalLifespanGyr, progress * body.physics.totalLifespanGyr) :
     progress < observed
       ? (phaseAtObservation * progress) / observed
       : lerp(phaseAtObservation, 1, (progress - observed) / (1 - observed));
+  const targetSlice = Math.round(phase * 15);
+  if (!catalog && progress !== observed && targetSlice !== body.timeSliceIndex)
+    body = generateBodyFromIdentity({ ...body, timeSliceIndex: targetSlice });
+  if (progress === body.physics.lifeProgress)
+    return structuredClone({
+      ...identity,
+      physics: body.physics,
+      visual: body.visual,
+      survival: body.survival,
+      orbitalDetail: body.orbitalDetail,
+      stageLabel: body.timeSlice.stageLabel,
+    });
   const physics = evolve(
-    body.physics,
+    catalog ? body.physics : proceduralReference(d, body.seedHi, body.seedLo),
     d,
     modifiers(d, phase),
-    modifiers(d, phaseAtObservation),
+    catalog ? modifiers(d, phaseAtObservation) : unity,
     progress * body.physics.totalLifespanGyr,
     body.realCatalogId,
+    !catalog && phase >= 3 / 15,
   );
-  const orbitalDetail = generateOrbitalDetail({ ...body, physics });
+  const orbitalDetail = catalog ? generateOrbitalDetail({ ...body, physics })
+    : { ...body.orbitalDetail, escapeVelocityKmS: escapeSpeedKmS(physics) };
   if (fictional?.orbitalDetail) Object.assign(orbitalDetail, structuredClone(fictional.orbitalDetail));
-  if (!catalog && orbitalDetail.synchronousRotationHours !== undefined)
-    physics.rotationPeriodHours = orbitalDetail.synchronousRotationHours;
+  if (!catalog) constrainRotation(physics, d.category, orbitalDetail);
+  const { biosphere, solvent: candidateSolvent } = generateEnvironment({
+    ...body, physics, authoredBiosphere: fictional?.biosphere,
+    hasCivilizationSparkAnomaly: body.anomalies.some(a => a.isCivilization),
+  });
   const visual = computeVisualParams(
     physics,
     d.id,
@@ -833,14 +918,18 @@ export function previewBodyAtEvolutionProgress(body: CelestialBody, progress01: 
     body.seedLo,
     catalog?.visualOverrides,
     body.anomalies,
-    body.biosphere,
+    biosphere,
     body.realCatalogId,
+    candidateSolvent,
+    Boolean(catalog),
   );
   if (catalog) {
     // Archive paint is calibrated at the observed epoch. Reapply its offset to
     // the evolved model so water can freeze, clouds disperse and crust melt.
-    const atRest = computeVisualParams(body.physics, d.id, body.seedHi, body.seedLo, {}, body.anomalies, body.biosphere, body.realCatalogId);
-    const atEpoch = computeVisualParams(physics, d.id, body.seedHi, body.seedLo, {}, body.anomalies, body.biosphere, body.realCatalogId);
+    const reference = generateEnvironment({ ...body, authoredBiosphere: fictional?.biosphere });
+    const atRest = computeVisualParams(body.physics, d.id, body.seedHi, body.seedLo, {}, body.anomalies,
+      reference.biosphere, body.realCatalogId, reference.solvent, true);
+    const atEpoch = computeVisualParams(physics, d.id, body.seedHi, body.seedLo, {}, body.anomalies, biosphere, body.realCatalogId, candidateSolvent, true);
     const fields = ['oceanLevel', 'iceLevel', 'lavaLevel', 'atmosphereIntensity', 'cloudCover'] as const;
     for (const key of fields) {
       if (catalog.visualOverrides[key] === undefined) continue;
@@ -851,22 +940,16 @@ export function previewBodyAtEvolutionProgress(body: CelestialBody, progress01: 
       visual[key] = clamp(adjusted, 0, key === 'atmosphereIntensity' ? 1.5 : 1);
     }
   }
-  const evoCandidateSolvent = inferCandidateSolvent(
-    d.category,
-    d.id,
-    physics,
-    randFloat(createRng(body.seedHi ^ 0x5b105f37, body.seedLo, 0x71fe)),
-    body.isReal,
-    body.realCatalogId,
-  );
-  const evolved = { ...body, physics, candidateSolvent: evoCandidateSolvent };
+  const evolved = { ...body, physics, biosphere, candidateSolvent };
   const evoAtmo = fictional?.atmosphereDetail
     ? { ...fictional.atmosphereDetail, pressureAtm: physics.atmosphereAtm }
     : generateAtmosphereDetail(evolved);
   const ocean = fictional?.oceanDetail;
   const evoOcean = ocean && (!ocean.hasOcean || ocean.isSubsurface || visual.oceanLevel > 0 || visual.lavaLevel > 0)
     ? ocean : generateOceanDetail({ ...evolved, oceanLevelVisual: visual.oceanLevel });
-  if (orbitalDetail.kind !== 'stellar_hz' && fictional?.visualOverrides.axialTilt === undefined)
+  if (!catalog) constrainRingExtent(visual, orbitalDetail, physics);
+  if (body.isReal && visual.hasRings) visual.ringTilt = 0;
+  if ((!catalog || orbitalDetail.kind !== 'stellar_hz') && fictional?.visualOverrides.axialTilt === undefined)
     visual.axialTilt = orbitalDetail.axialTiltDeg * Math.PI / 180;
   return {
     ...identity,
@@ -880,11 +963,11 @@ export function previewBodyAtEvolutionProgress(body: CelestialBody, progress01: 
       body.anomalies,
       body.isReal,
       body.realCatalogId,
-      body.biosphere,
+      biosphere,
       evoAtmo,
       evoOcean,
     ),
-    stageLabel: d.timeSlices[Math.round(phase * 15)].stageLabel,
+    stageLabel: d.timeSlices[targetSlice].stageLabel,
   };
 }
 
@@ -1028,6 +1111,22 @@ export function generateBodyForTargetRarity(
       const real = realBody(pickOne(rng, candidates));
       if (real.rarity !== targetRarity) throw new Error('Catalog calibration mismatch: ' + real.designation);
       return real;
+    }
+  }
+  // The life survey seeks some rare habitats among physically viable identities.
+  // Limit the extra search on phones, then resume the ordinary rarity/life search.
+  if (pack.guaranteeLife) {
+    const habitatRoll = rng();
+    if (habitatRoll < 0.45) {
+      const seekSupercritical = habitatRoll < 0.14;
+      const habitats = searchPool.filter(d => seekSupercritical ? d.id === 'sub_neptune' : d.category === 'terrestrial');
+      for (let attempt = 0; habitats.length && attempt < 48; attempt++) {
+        const d = pickWeighted(rng, habitats, weight);
+        const body = generateBodyFromIdentity(proposal(rng, d, pack, targetRarity));
+        const ocean = body.oceanDetail;
+        if (matches(body) && ocean.hasOcean && !ocean.isSubsurface &&
+          (seekSupercritical ? body.biosphere.solvent === 'supercritical_ocean' : ocean.composition[0]?.formula !== 'H₂O')) return body;
+      }
     }
   }
   const attempts = pack.guaranteeLife ? 180 : 64;

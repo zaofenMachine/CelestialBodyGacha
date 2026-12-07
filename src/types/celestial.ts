@@ -116,6 +116,7 @@ export interface TimeSliceInfo {
   stageLabel: LocalizedText;
   narrative: LocalizedText;
   cosmicMomentLabel: LocalizedText;
+  futureProjection?: boolean;
   tempMultiplier: number;
   radiusMultiplier: number;
   luminosityMultiplier: number;
@@ -268,6 +269,9 @@ export interface OrbitalDetail {
   axialTiltDisplay: LocalizedText;
   escapeVelocityKmS: number;
   orbitalDistanceAu?: number;
+  /** Generated system's reference irradiation and conservative prograde satellite limit. */
+  equilibriumTempK?: number;
+  stableSatelliteOuterKm?: number;
   synchronousRotationHours?: number;
 }
 

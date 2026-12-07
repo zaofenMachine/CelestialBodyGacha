@@ -29,6 +29,18 @@ const R_RANK = 1e20;
 export function scoreToRarity(score: number): Rarity {
   return score >= 160 ? 'UR' : score >= 140 ? 'SSR' : score >= 120 ? 'SR' : score >= 100 ? 'R' : 'N';
 }
+/** Whole points for cards, grid tiles and exports, respecting the exact tier boundary. */
+export function displayScore(score: number): number {
+  const rounded = Math.round(score);
+  return scoreToRarity(rounded) === scoreToRarity(score) ? rounded : rounded - 1;
+}
+
+export function floorAdjustedScore(raw: number, floor: number): number {
+  if (!floor) return raw;
+  // Extend the original under-floor progression until the natural score overtakes it.
+  return Math.max(raw, floor + 4.9 * (raw / floor));
+}
+
 export function rankToScore(rank: number): number {
   if (rank >= UNIVERSE) return 0;
   const x = log10(clamp(rank, 1, UNIVERSE));
@@ -264,8 +276,8 @@ export function computeCelestialScore(physics: PhysicsData, context: ScoreContex
 
   // Guaranteed rarity floors: fictional worlds start at SSR (140+), life-bearing worlds start at SR (120+).
   const floorScore = context.isFictional ? 140 : context.biosphere?.hasLife ? 120 : 0;
-  if (floorScore > 0 && score < floorScore) {
-    const mappedScore = floorScore + clamp(score / floorScore, 0, 1) * 4.9;
+  const mappedScore = floorAdjustedScore(score, floorScore);
+  if (mappedScore !== score) {
     combinedRank = significant(pow10(20 - (mappedScore - 100) / 10));
     score = rankToScore(combinedRank);
   }

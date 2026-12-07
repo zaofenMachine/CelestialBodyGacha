@@ -188,6 +188,12 @@ export function formatTemp(tempK: number): string {
   return `${tempK.toFixed(1)} K (${(tempK - 273.15).toFixed(1)}°C)`;
 }
 
+function formatSubyear(years: number, lang: Language): string {
+  const days = years * 365.25;
+  if (days > 0 && days < 1) return formatSpinPeriod(days * 24, lang);
+  return Math.round(days) + (lang === 'zh' ? ' 天' : ' d');
+}
+
 export function formatTimeGyr(gyr: number, lang: Language): string {
   if (gyr >= 1000) {
     const exp = Math.floor(Math.log10(gyr));
@@ -199,7 +205,7 @@ export function formatTimeGyr(gyr: number, lang: Language): string {
   const yrs = gyr * 1e9;
   if (yrs >= 1000) return lang === 'zh' ? `${(yrs / 1000).toFixed(1)} 千年` : `${(yrs / 1000).toFixed(1)} kyr`;
   if (yrs >= 1) return lang === 'zh' ? `${Math.round(yrs)} 年` : `${Math.round(yrs)} yr`;
-  return lang === 'zh' ? `${Math.max(1, Math.round(yrs * 365))} 天` : `${Math.max(1, Math.round(yrs * 365))} d`;
+  return formatSubyear(yrs, lang);
 }
 
 export function formatTimeGyrCN(gyr: number, lang: Language): string {
@@ -210,11 +216,11 @@ export function formatTimeGyrCN(gyr: number, lang: Language): string {
     return `${mant.toFixed(1)}×10^${exp + 9} 年`;
   }
   if (gyr >= 0.1) return `${(gyr * 10).toFixed(1)} 亿年`;
-  if (gyr >= 0.001) return `${(gyr * 1000).toFixed(0)} 万年`.replace('万年', '百万年');
+  if (gyr >= 0.001) return `${(gyr * 1000).toFixed(0)} 百万年`;
   const yrs = gyr * 1e9;
   if (yrs >= 10000) return `${(yrs / 10000).toFixed(1)} 万年`;
   if (yrs >= 1) return `${Math.round(yrs).toLocaleString()} 年`;
-  return `${Math.max(1, Math.round(yrs * 365))} 天`;
+  return formatSubyear(yrs, lang);
 }
 
 export function formatCosmicRank(rank: number, lang: Language): string {
@@ -232,6 +238,7 @@ export function formatSpinPeriod(hours: number, lang: Language): string {
   if (hours < 1 / 60) {
     return `${(hours * 3600).toFixed(2)} s`;
   }
+  if (hours < 1) return (hours * 60).toFixed(1) + (lang === 'zh' ? ' 分钟' : ' min');
   if (hours < 48) {
     return lang === 'zh' ? `${hours.toFixed(1)} 小时` : `${hours.toFixed(1)} hr`;
   }
@@ -239,7 +246,7 @@ export function formatSpinPeriod(hours: number, lang: Language): string {
 }
 
 export function formatDensity(densityGcm3: number): string {
-  if (densityGcm3 >= 1e6) {
+  if (densityGcm3 >= 1e6 || (densityGcm3 > 0 && densityGcm3 < 0.01)) {
     const exp = Math.floor(Math.log10(densityGcm3));
     const mant = densityGcm3 / Math.pow(10, exp);
     return `${mant.toFixed(2)}×10^${exp} g/cm³`;
